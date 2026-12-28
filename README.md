@@ -81,7 +81,7 @@ npm run check       # svelte-check against tsconfig.json
 
 ## Versioning
 
-The app shows its version (from `package.json`) in the header, below the online count at the top right.
+The app shows its version (from `package.json`) in the header, as small text next to the GapShap name (the online count sits at the top right).
 Before every push, bump it by one patch point:
 
 ```bash

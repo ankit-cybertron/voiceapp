@@ -80,6 +80,9 @@
     catch { return {}; }
   })());
   let addCode = $state(new URLSearchParams(location.search).get('add') ?? '');
+  // Friends live in a popup, not always on the home screen. An invite
+  // link (?add=CODE) opens it straight away with the code prefilled.
+  let friendsOpen = $state(addCode.trim() !== '');
   let codeResult = $state('');
   let friendReqFrom = $state<string | null>(null);
   let friendReqSent = $state(false);
@@ -89,6 +92,7 @@
   let isFriendCall = $state(false);
   let peerCode = $state('');
   let friendReqTimer: ReturnType<typeof setTimeout> | null = null;
+  const onlineFriends = $derived(friends.filter((f) => f.online).length);
   const alreadyFriendsWithPeer = $derived(
     peerCode !== '' && friends.some((f) => f.code === peerCode),
   );
@@ -545,6 +549,7 @@
   }
   async function callFriend(f: FriendInfo): Promise<void> {
     if (!f.online || stage !== 'home') return;
+    friendsOpen = false;
     errorNote = '';
     const ok = await acquireMic();
     if (!ok) { stage = 'mic-error'; return; }
@@ -981,6 +986,10 @@
     }, 3000);
 
     const onKeydown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && friendsOpen) {
+        friendsOpen = false;
+        return;
+      }
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target;
       if (
@@ -1034,14 +1043,14 @@
   <header class="topbar">
     <div class="brand">
       <img class="brand-icon" src="/icon.svg" alt="" aria-hidden="true" />
-      <span>GapShap</span>
+      <span class="brand-name">GapShap</span>
+      <span class="brand-version" aria-label="App version">v{appVersion}</span>
     </div>
     <div class="top-meta">
       <span class="pill" class:reconnecting={wsState !== 'open'}>
         <span class="live-dot" aria-hidden="true">●</span>
         {pillLabel}
       </span>
-      <p class="version" aria-label="App version">v{appVersion}</p>
     </div>
   </header>
 
@@ -1121,68 +1130,20 @@
             Keep this page open during your call — calling pauses if you switch apps.
             Headphones stop echo and keep it private.
           </p>
-          <div class="friends" aria-label="Friends">
-            <div class="friends-head">
-              <h2>Friends</h2>
-              {#if identity}
-                <button type="button" class="my-code" title="Copy your friend code" onclick={() => {
-                  if (identity) void navigator.clipboard?.writeText(identity.code).catch(() => undefined);
-                  codeResult = 'Your friend code is copied.';
-                }}>Your code: {identity.code}</button>
-              {/if}
-            </div>
-            <p class="friends-sub">
-              Your code lives in this browser. Share it or your link; friends
-              can call you directly here.
-            </p>
-            <div class="friend-add">
-              <input
-                type="text"
-                placeholder="Friend code, e.g. GAP-XXXX-XXXX"
-                aria-label="Friend code"
-                bind:value={addCode}
-                oninput={() => (addCode = addCode.toUpperCase())}
-                onkeydown={(e) => { if (e.key === 'Enter') requestByCode(); }}
-              />
-              <button type="button" onclick={requestByCode} disabled={!addCode.trim()}>Add</button>
-              <button type="button" onclick={copyInvite}>Copy invite link</button>
-            </div>
-            {#if codeResult}<p class="friends-note" role="status">{codeResult}</p>{/if}
-            {#each pendingReqs as req (req.fromUserId)}
-              <div class="friend-row">
-                <span class="friend-name">{req.fromCode} wants to be friends</span>
-                <button type="button" class="mini-btn accept" onclick={() =>
-                  client?.send({ type: 'friend-request-decide', fromUserId: req.fromUserId, accept: true })}>Accept</button>
-                <button type="button" class="mini-btn" onclick={() =>
-                  client?.send({ type: 'friend-request-decide', fromUserId: req.fromUserId, accept: false })}>Decline</button>
-              </div>
-            {/each}
-            {#if friends.length === 0 && pendingReqs.length === 0}
-              <p class="friends-empty">No friends yet. Add one during a call, or share your code above.</p>
+          <button
+            class="friends-btn"
+            type="button"
+            aria-haspopup="dialog"
+            onclick={() => (friendsOpen = true)}
+          >
+            <span>Friends</span>
+            {#if pendingReqs.length > 0}
+              <span class="friends-badge" aria-label={`${pendingReqs.length} pending friend requests`}>{pendingReqs.length}</span>
             {/if}
-            {#each friends as f (f.userId)}
-              <div class="friend-row">
-                <span class="presence" class:on={f.online} aria-hidden="true"></span>
-                <input
-                  class="friend-nick"
-                  aria-label={`Nickname for ${f.code}`}
-                  placeholder="Nickname (optional)" maxlength="24"
-                  value={nicknames[f.userId] ?? ''}
-                  oninput={(e) => setNickname(f.userId, e.currentTarget.value)}
-                />
-                <span class="friend-code">{f.code}</span>
-                <button type="button" class="mini-btn accept" disabled={!f.online} onclick={() => void callFriend(f)}>
-                  {f.online ? 'Call' : 'Offline'}
-                </button>
-                <button type="button" class="mini-btn" aria-label={`Remove ${f.code}`} onclick={() => {
-                  if (confirmRemove === f.userId) {
-                    confirmRemove = null;
-                    client?.send({ type: 'unfriend', userId: f.userId });
-                  } else confirmRemove = f.userId;
-                }}>{confirmRemove === f.userId ? 'Confirm remove?' : 'Remove'}</button>
-              </div>
-            {/each}
-          </div>
+            {#if onlineFriends > 0}
+              <span class="friends-online">{onlineFriends} online</span>
+            {/if}
+          </button>
         </div>
       {:else if stage === 'matching'}
         <div class="view">
@@ -1439,6 +1400,84 @@
     </section>
 
   </main>
+
+  {#if friendsOpen}
+    <div
+      class="overlay friends-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="friends-title"
+      onclick={(e) => { if (e.target === e.currentTarget) friendsOpen = false; }}
+    >
+      <div class="sheet friends-sheet">
+        <div class="friends-popup-head">
+          <h2 id="friends-title">Friends</h2>
+          <button type="button" class="friends-close" aria-label="Close friends" onclick={() => (friendsOpen = false)}>×</button>
+        </div>
+        <div class="friends" aria-label="Friends">
+          <div class="friends-head">
+              {#if identity}
+              <button type="button" class="my-code" title="Copy your friend code" onclick={() => {
+                if (identity) void navigator.clipboard?.writeText(identity.code).catch(() => undefined);
+                codeResult = 'Your friend code is copied.';
+              }}>Your code: {identity.code}</button>
+            {/if}
+          </div>
+          <p class="friends-sub">
+            Your code lives in this browser. Share it or your link; friends
+            can call you directly here.
+          </p>
+          <div class="friend-add">
+            <input
+              type="text"
+              placeholder="Enter friend code"
+              aria-label="Friend code"
+              bind:value={addCode}
+              oninput={() => (addCode = addCode.toUpperCase())}
+              onkeydown={(e) => { if (e.key === 'Enter') requestByCode(); }}
+            />
+            <button type="button" onclick={requestByCode} disabled={!addCode.trim()}>Add</button>
+            <button type="button" onclick={copyInvite}>Copy invite link</button>
+          </div>
+          {#if codeResult}<p class="friends-note" role="status">{codeResult}</p>{/if}
+          {#each pendingReqs as req (req.fromUserId)}
+            <div class="friend-row">
+              <span class="friend-name">{req.fromCode} wants to be friends</span>
+              <button type="button" class="mini-btn accept" onclick={() =>
+                client?.send({ type: 'friend-request-decide', fromUserId: req.fromUserId, accept: true })}>Accept</button>
+              <button type="button" class="mini-btn" onclick={() =>
+                client?.send({ type: 'friend-request-decide', fromUserId: req.fromUserId, accept: false })}>Decline</button>
+            </div>
+          {/each}
+          {#if friends.length === 0 && pendingReqs.length === 0}
+            <p class="friends-empty">No friends yet. Add one during a call, or share your code above.</p>
+          {/if}
+          {#each friends as f (f.userId)}
+            <div class="friend-row">
+              <span class="presence" class:on={f.online} aria-hidden="true"></span>
+              <input
+                class="friend-nick"
+                aria-label={`Nickname for ${f.code}`}
+                placeholder="Nickname (optional)" maxlength="24"
+                value={nicknames[f.userId] ?? ''}
+                oninput={(e) => setNickname(f.userId, e.currentTarget.value)}
+              />
+              <span class="friend-code">{f.code}</span>
+              <button type="button" class="mini-btn accept" disabled={!f.online} onclick={() => void callFriend(f)}>
+                {f.online ? 'Call' : 'Offline'}
+              </button>
+              <button type="button" class="mini-btn" aria-label={`Remove ${f.code}`} onclick={() => {
+                if (confirmRemove === f.userId) {
+                  confirmRemove = null;
+                  client?.send({ type: 'unfriend', userId: f.userId });
+                } else confirmRemove = f.userId;
+              }}>{confirmRemove === f.userId ? 'Confirm remove?' : 'Remove'}</button>
+            </div>
+          {/each}
+        </div>
+      </div>
+    </div>
+  {/if}
 
   {#if friendReqFrom !== null && stage === 'call'}
     <div class="overlay popup-overlay" role="dialog" aria-modal="true" aria-labelledby="freq-title">
