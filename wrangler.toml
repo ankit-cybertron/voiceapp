@@ -42,7 +42,7 @@ new_sqlite_classes = ["MatchmakerRoom"]
 binding = "DB"
 database_name = "gapshap"
 # TODO: replace with the database_id printed by `wrangler d1 create gapshap`.
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "30c5c216-a834-4bc8-b12f-5190370460c3"
 migrations_dir = "migrations"
 
 # --- Variables and secrets -----------------------------------------------
