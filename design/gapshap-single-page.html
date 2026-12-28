@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<!--
+  GAPSHAP — Updated template (29 Dec 2026, Ankit's direction)
+  Based on Design A Night Radio theme. Changes:
+  - Name: GapShap
+  - Single-page dashboard: every state (home / matching / in-call / report)
+    changes on the SAME page. No new tab, no page navigation.
+  - Removed: text chat option, interests section, language section.
+  - Voice-only 1:1 random call. Same palette:
+    bg #0A0E1A, surface #121A2E, amber #FFB454, teal #2DD4BF, text #F2F5FF
+  Static interactive template only — matching/call are simulated in JS.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GapShap — Talk to a stranger, voice only</title>
+<style>
+  :root{
+    --bg:#0A0E1A; --surface:#121A2E; --surface-2:#1A2440; --line:#2A3658;
+    --text:#F2F5FF; --muted:#A8B3CC; --amber:#FFB454; --teal:#2DD4BF;
+    --danger:#FF7A7A; --success:#3DD68C; --on-amber:#1A1200; --radius:20px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;color:var(--text);line-height:1.5;
+    font-family:system-ui,"Segoe UI",Roboto,"Noto Sans Devanagari",sans-serif;
+    background:radial-gradient(1000px 560px at 18% -8%,#1B2A52 0%,var(--bg) 56%)}
+  button{font:inherit;cursor:pointer}
+  button:focus-visible,input:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+  .app{max-width:1280px;margin:0 auto;padding:18px 18px 28px;min-height:100vh;display:flex;flex-direction:column}
+
+  /* top bar */
+  .topbar{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:56px}
+  .brand{display:flex;align-items:center;gap:11px;font-weight:800;font-size:23px;letter-spacing:.01em}
+  .brand .dot{width:12px;height:12px;border-radius:50%;background:var(--amber);
+    box-shadow:0 0 0 6px rgba(255,180,84,.16)}
+  .brand small{display:block;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.14em;text-transform:uppercase}
+  .pill{border:1px solid var(--line);background:var(--surface);color:var(--muted);
+    border-radius:999px;padding:9px 14px;font-size:12.5px;white-space:nowrap}
+  .pill b{color:var(--success)}
+
+  /* dashboard grid */
+  .dash{display:grid;grid-template-columns:280px 1fr 280px;gap:16px;flex:1;margin-top:14px;align-items:stretch}
+  .panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:20px}
+  .panel h3{margin:0 0 10px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--amber)}
+  .panel p{color:var(--muted);font-size:13.5px;margin:0 0 12px}
+  .panel p b{color:var(--text)}
+  .steps{list-style:none;margin:0;padding:0;display:grid;gap:14px}
+  .steps li{display:flex;gap:12px;font-size:13.5px;color:var(--muted)}
+  .steps b{color:var(--text);display:block}
+  .steps .n{flex:0 0 auto;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;
+    background:var(--surface-2);border:1px solid var(--line);color:var(--amber);font-weight:800;font-size:13px}
+  .rule{display:flex;gap:9px;align-items:flex-start;font-size:13px;color:var(--muted);margin-bottom:10px}
+  .rule i{flex:0 0 auto;width:8px;height:8px;border-radius:50%;background:var(--teal);margin-top:6px}
+  .stat{display:flex;justify-content:space-between;gap:10px;padding:11px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+  .stat:last-child{border-bottom:0}
+  .stat span{color:var(--muted)} .stat b{font-variant-numeric:tabular-nums}
+  .stat b.good{color:var(--success)} .stat b.warn{color:var(--amber)}
+
+  /* centre stage */
+  .stage{background:radial-gradient(560px 360px at 50% 34%,#1B2A52 0%,var(--surface) 72%);
+    border:1px solid var(--line);border-radius:24px;padding:26px 24px 24px;
+    display:flex;flex-direction:column;align-items:center;text-align:center;position:relative;overflow:hidden}
+  .stage-top{width:100%;display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:48px}
+  .timer{font-variant-numeric:tabular-nums;font-weight:800;font-size:18px}
+  .quality{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:12px}
+  .bars{display:flex;align-items:flex-end;gap:2px}
+  .bars i{width:4px;background:var(--success);border-radius:2px}
+  .bars i:nth-child(1){height:6px}.bars i:nth-child(2){height:9px}
+  .bars i:nth-child(3){height:12px}.bars i:nth-child(4){height:15px;background:var(--line)}
+  .report-btn{min-height:48px;padding:10px 16px;border-radius:999px;font-weight:800;font-size:13px;
+    border:1px solid rgba(255,122,122,.55);background:rgba(255,122,122,.1);color:var(--danger)}
+  .report-btn[hidden]{display:none}
+
+  .wave{display:flex;align-items:center;justify-content:center;gap:6px;height:96px;margin:16px 0 4px}
+  .wave i{width:7px;border-radius:99px;background:linear-gradient(180deg,var(--amber),var(--teal));
+    animation:pulse 1.6s ease-in-out infinite}
+  .wave i:nth-child(1){height:24px}.wave i:nth-child(2){height:48px;animation-delay:.1s}
+  .wave i:nth-child(3){height:76px;animation-delay:.2s}.wave i:nth-child(4){height:96px;animation-delay:.3s}
+  .wave i:nth-child(5){height:60px;animation-delay:.4s}.wave i:nth-child(6){height:88px;animation-delay:.5s}
+  .wave i:nth-child(7){height:40px;animation-delay:.6s}.wave i:nth-child(8){height:68px;animation-delay:.7s}
+  .wave i:nth-child(9){height:28px;animation-delay:.8s}
+  @keyframes pulse{0%,100%{transform:scaleY(.55);opacity:.65}50%{transform:scaleY(1);opacity:1}}
+
+  h1{font-size:clamp(32px,4.4vw,48px);line-height:1.08;margin:10px 0 8px}
+  h1 em{color:var(--amber);font-style:normal}
+  .sub{color:var(--muted);max-width:460px;margin:0 auto 20px;font-size:15.5px}
+  .sub b{color:var(--text)}
+
+  .ring-wrap{display:flex;justify-content:center;margin:22px 0 4px}
+  .ring{width:210px;height:210px;border-radius:50%;position:relative;display:grid;place-items:center;
+    background:radial-gradient(circle,var(--surface-2) 0 58%,transparent 59%)}
+  .ring::before,.ring::after{content:"";position:absolute;inset:0;border-radius:50%;
+    border:2px solid rgba(255,180,84,.55);animation:ripple 2.4s ease-out infinite}
+  .ring::after{animation-delay:1.2s;border-color:rgba(45,212,191,.5)}
+  @keyframes ripple{0%{transform:scale(.72);opacity:1}100%{transform:scale(1.18);opacity:0}}
+  .ring .core{width:122px;height:122px;border-radius:50%;background:var(--surface);
+    border:1px solid var(--line);display:grid;place-items:center;z-index:1}
+  .ring .core b{font-size:28px;color:var(--amber);display:block;line-height:1;font-variant-numeric:tabular-nums}
+  .ring .core span{font-size:11px;color:var(--muted);letter-spacing:.12em;text-transform:uppercase}
+
+  .avatar-ring{width:190px;height:190px;margin:20px auto 0;border-radius:50%;display:grid;place-items:center;
+    background:conic-gradient(var(--amber) 0 62%,var(--teal) 62% 82%,var(--line) 82% 100%);
+    animation:spin 7s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .avatar{width:168px;height:168px;border-radius:50%;background:var(--surface-2);
+    display:grid;place-items:center;animation:spin 7s linear infinite reverse}
+  .avatar svg{color:var(--amber)}
+  .who{font-size:23px;font-weight:800;margin:16px 0 2px}
+  .who-sub{color:var(--muted);font-size:13.5px;margin:0}
+  .speaking{display:inline-flex;gap:7px;align-items:center;margin-top:12px;
+    background:rgba(61,214,140,.12);color:var(--success);border:1px solid rgba(61,214,140,.4);
+    padding:7px 13px;border-radius:999px;font-size:12.5px;font-weight:700}
+  .speaking i{width:8px;height:8px;border-radius:50%;background:var(--success)}
+
+  .check{display:flex;gap:12px;align-items:flex-start;text-align:left;max-width:460px;
+    background:var(--bg);border:1px solid var(--line);border-radius:16px;
+    padding:14px 16px;margin:0 auto 14px;font-size:13.5px;color:var(--muted)}
+  .check input{width:24px;height:24px;flex:0 0 auto;accent-color:var(--amber);margin-top:1px}
+  .check b{color:var(--text)}
+  .cta{min-height:66px;width:min(460px,100%);border:0;border-radius:18px;background:var(--amber);
+    color:var(--on-amber);font-size:20px;font-weight:800}
+  .cta small{display:block;font-size:12px;font-weight:600;opacity:.75}
+  .cta:disabled{opacity:.45;cursor:not-allowed}
+  .ghost{min-height:56px;width:min(460px,100%);border-radius:16px;border:1px solid var(--line);
+    background:transparent;color:var(--text);font-weight:700}
+  .fineprint{color:var(--muted);font-size:12.5px;margin:14px auto 0;max-width:460px}
+  .fineprint b{color:var(--text)}
+  .spacer{flex:1}
+  .controls{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;width:min(560px,100%);margin-top:22px}
+  .ctl{min-height:76px;border-radius:18px;border:1px solid var(--line);background:var(--surface);
+    color:var(--text);display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:5px;font-size:13px;font-weight:700}
+  .ctl svg{color:var(--muted)} .ctl small{font-weight:500;opacity:.75;font-size:10.5px}
+  .ctl.next{background:var(--amber);color:var(--on-amber);border-color:var(--amber)}
+  .ctl.next svg{color:var(--on-amber)}
+  .ctl.end{background:rgba(255,122,122,.14);color:var(--danger);border-color:rgba(255,122,122,.5)}
+  .ctl.end svg{color:var(--danger)}
+  .ctl.muted{background:rgba(255,180,84,.14);border-color:var(--amber);color:var(--amber)}
+  .ctl.muted svg{color:var(--amber)}
+
+  /* report sheet — same page overlay */
+  .overlay{position:absolute;inset:0;background:rgba(4,7,16,.72);display:none;
+    align-items:flex-end;justify-content:center;z-index:5}
+  .overlay.open{display:flex}
+  .sheet{background:var(--surface);border:1px solid var(--line);border-radius:24px 24px 0 0;
+    padding:12px 20px 22px;width:min(520px,100%);text-align:left;max-height:92%;overflow:auto}
+  .grab{width:46px;height:5px;border-radius:99px;background:var(--line);margin:2px auto 14px}
+  .sheet h2{margin:0 0 4px;font-size:21px}
+  .sheet p{margin:0 0 14px;color:var(--muted);font-size:13.5px}
+  .reason{width:100%;min-height:56px;text-align:left;border:1px solid var(--line);
+    background:var(--bg);color:var(--text);border-radius:14px;padding:12px 14px;margin-bottom:9px;font-weight:600}
+  .reason small{display:block;color:var(--muted);font-weight:400;font-size:12px}
+  .reason[aria-pressed="true"]{border-color:var(--danger);box-shadow:inset 0 0 0 1px var(--danger)}
+  .danger-cta{min-height:60px;width:100%;border:0;border-radius:16px;background:var(--danger);
+    color:#2A0505;font-weight:800;font-size:16px;margin-top:4px}
+  .sheet .ghost{width:100%;margin-top:10px}
+
+  .view{display:none;width:100%;flex-direction:column;align-items:center}
+  .view.active{display:flex}
+  footer{color:var(--muted);font-size:12px;text-align:center;padding-top:16px}
+  footer b{color:var(--text)}
+
+  @media (max-width:1020px){
+    .dash{grid-template-columns:1fr}
+    .stage{order:-1;min-height:78vh}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition:none!important}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header class="topbar">
+    <div class="brand"><span class="dot" aria-hidden="true"></span>
+      <span>GapShap<small>Voice only · No signup</small></span>
+    </div>
+    <span class="pill"><b>●</b> <span id="onlineCount">Live</span> · sample</span>
+  </header>
+
+  <main class="dash">
+    <!-- LEFT: how it works -->
+    <aside class="panel" aria-label="How GapShap works">
+      <h3>How it works</h3>
+      <ol class="steps">
+        <li><span class="n">1</span><span><b>Tap Start</b>We ask for mic permission, only for the call.</span></li>
+        <li><span class="n">2</span><span><b>Get matched</b>One stranger, voice only. No name, no photo.</span></li>
+        <li><span class="n">3</span><span><b>Talk or skip</b>Next is instant. End anytime. Nothing is recorded.</span></li>
+      </ol>
+      <h3 style="margin-top:22px">House rules</h3>
+      <div class="rule"><i></i><span><b style="color:var(--text)">18+ only.</b> No exceptions.</span></div>
+      <div class="rule"><i></i><span>No abuse, no recording others, no asking for numbers or money.</span></div>
+      <div class="rule"><i></i><span><b style="color:var(--text)">Report disconnects first</b>, then asks why.</span></div>
+    </aside>
+
+    <!-- CENTRE: single-page stage, all states swap here -->
+    <section class="stage" aria-label="GapShap call stage">
+      <div class="stage-top">
+        <div>
+          <div class="timer" id="stageTimer">GapShap</div>
+          <div class="quality" id="stageQuality">
+            <span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+            <span id="qualityText">Ready when you are</span>
+          </div>
+        </div>
+        <button class="report-btn" id="reportBtn" type="button" hidden>Report / Block</button>
+      </div>
+
+      <!-- STATE: home -->
+      <div class="view active" id="view-home">
+        <div class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <h1>Baat karo,<br><em>bina naam ke.</em></h1>
+        <p class="sub">One stranger. Voice only. <b>No signup, no profile, no video.</b>
+        Skip anytime — the next person is one tap away.</p>
+        <label class="check">
+          <input type="checkbox" id="ageCheck">
+          <span><b>I'm 18 or older</b> and I agree to the house rules.
+          Harassment or recording others gets you blocked.</span>
+        </label>
+        <button class="cta" id="startBtn" type="button" disabled>
+          Start talking<small>Mic permission is asked next — only for this call</small>
+        </button>
+        <p class="fineprint">Keep this page open during your call — calling pauses if you switch apps.
+        Headphones stop echo and keep it private.</p>
+      </div>
+
+      <!-- STATE: matching -->
+      <div class="view" id="view-matching">
+        <div class="ring-wrap" aria-hidden="true">
+          <div class="ring"><div class="core"><div><b id="waitClock">0:00</b><span>searching</span></div></div></div>
+        </div>
+        <h1 style="font-size:30px">Finding someone…</h1>
+        <p class="sub">If nobody is free, we'll say so plainly.
+        <b>We never connect you to a bot or a fake user.</b></p>
+        <div class="spacer"></div>
+        <button class="ghost" id="cancelBtn" type="button">Cancel search</button>
+        <p class="fineprint">Your mic stays on this device until you're matched. Nothing is sent yet.</p>
+      </div>
+
+      <!-- STATE: in-call -->
+      <div class="view" id="view-call">
+        <div class="avatar-ring" aria-hidden="true">
+          <div class="avatar">
+            <svg width="60" height="60" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/>
+            </svg>
+          </div>
+        </div>
+        <p class="who">Stranger</p>
+        <p class="who-sub">Anonymous · voice only · not recorded</p>
+        <span class="speaking" id="speakingTag"><i></i><span id="speakingText">Connected — say hello</span></span>
+        <div class="spacer"></div>
+        <div class="controls">
+          <button class="ctl" id="muteBtn" type="button" aria-pressed="false">
+            <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+            <span id="muteLabel">Mute</span><small id="muteSub">Mic on</small>
+          </button>
+          <button class="ctl next" id="nextBtn" type="button">
+            <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 5l8 7-8 7zM15 5v14"/></svg>
+            Next<small>New stranger</small>
+          </button>
+          <button class="ctl end" id="endBtn" type="button">
+            <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 14c5-4 11-4 16 0l-2 4h-4l-2-3-2 3H6z"/></svg>
+            End<small>Hang up</small>
+          </button>
+        </div>
+        <p class="fineprint">Next and End are instant. <b>Report disconnects first</b>, then asks why.</p>
+      </div>
+
+      <!-- OVERLAY: report sheet, same page -->
+      <div class="overlay" id="reportOverlay" role="dialog" aria-modal="true" aria-labelledby="reportTitle">
+        <div class="sheet">
+          <div class="grab" aria-hidden="true"></div>
+          <h2 id="reportTitle">You're disconnected.</h2>
+          <p>That person can't reach you again from this session. What happened?</p>
+          <button class="reason" type="button" aria-pressed="false">Abuse or harassment<small>Gaali, threats, hate speech</small></button>
+          <button class="reason" type="button" aria-pressed="false">Sexual content<small>Unwanted explicit talk</small></button>
+          <button class="reason" type="button" aria-pressed="false">Asked for personal details<small>Number, social handle, address, money</small></button>
+          <button class="reason" type="button" aria-pressed="false">Seemed under 18<small>Instant review</small></button>
+          <button class="danger-cta" id="blockBtn" type="button">Block &amp; report</button>
+          <button class="ghost" id="skipReportBtn" type="button">Skip — back to start</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT: session status -->
+    <aside class="panel" aria-label="Session status">
+      <h3>Your session</h3>
+      <div class="stat"><span>Status</span><b id="statStatus">Idle</b></div>
+      <div class="stat"><span>Call time</span><b id="statTime">00:00</b></div>
+      <div class="stat"><span>People met</span><b id="statMet">0</b></div>
+      <div class="stat"><span>Mic</span><b id="statMic">Not asked yet</b></div>
+      <div class="stat"><span>Connection</span><b id="statConn">—</b></div>
+      <h3 style="margin-top:22px">Good to know</h3>
+      <p><b>Voice only.</b> No camera ever turns on here.</p>
+      <p><b>Nothing is recorded</b> and no account is created.</p>
+      <p>Quiet hours can mean a longer wait. We would rather be honest than fake a match.</p>
+    </aside>
+  </main>
+
+  <footer><b>GapShap</b> · 18+ · Voice only · No signup · Report disconnects first · Template — matching is simulated</footer>
+</div>
+
+<script>
+(function(){
+  var views={home:el('view-home'),matching:el('view-matching'),call:el('view-call')};
+  var waitTimer=null,callTimer=null,waitSec=0,callSec=0,met=0,muted=false;
+  function el(id){return document.getElementById(id)}
+  function fmt(s){var m=Math.floor(s/60),r=s%60;return (m<10?'0':'')+m+':'+(r<10?'0':'')+r}
+  function show(name){
+    Object.keys(views).forEach(function(k){views[k].classList.toggle('active',k===name)});
+    el('reportBtn').hidden = name!=='call';
+  }
+  function setStatus(s){el('statStatus').textContent=s}
+  function stopTimers(){clearInterval(waitTimer);clearInterval(callTimer);waitTimer=callTimer=null}
+
+  el('ageCheck').addEventListener('change',function(){
+    el('startBtn').disabled=!this.checked;
+  });
+
+  function startMatching(){
+    stopTimers();waitSec=0;muted=false;updateMute();
+    show('matching');setStatus('Searching');
+    el('stageTimer').textContent='GapShap';
+    el('qualityText').textContent='Finding someone for you';
+    el('statMic').textContent='On (simulated)';
+    el('statConn').textContent='—';
+    el('waitClock').textContent='0:00';
+    waitTimer=setInterval(function(){
+      waitSec++;el('waitClock').textContent=fmt(waitSec).replace(/^0/,'');
+      if(waitSec>=3){startCall()}
+    },1000);
+  }
+
+  function startCall(){
+    stopTimers();callSec=0;met++;
+    el('statMet').textContent=met;
+    show('call');setStatus('In call');
+    el('qualityText').textContent='Good connection';
+    el('statConn').innerHTML='<b class="good">Direct</b>';
+    el('speakingText').textContent='Connected — say hello';
+    el('stageTimer').textContent='00:00';
+    callTimer=setInterval(function(){
+      callSec++;
+      el('stageTimer').textContent=fmt(callSec);
+      el('statTime').textContent=fmt(callSec);
+      el('speakingText').textContent = muted ? 'You are muted'
+        : (callSec%8<4 ? "They're speaking" : 'Your turn');
+    },1000);
+  }
+
+  function goHome(note){
+    stopTimers();show('home');setStatus('Idle');
+    el('stageTimer').textContent='GapShap';
+    el('qualityText').textContent=note||'Ready when you are';
+    el('statConn').textContent='—';
+  }
+
+  function updateMute(){
+    var b=el('muteBtn');
+    b.classList.toggle('muted',muted);
+    b.setAttribute('aria-pressed',muted);
+    el('muteLabel').textContent=muted?'Unmute':'Mute';
+    el('muteSub').textContent=muted?'Mic off':'Mic on';
+    el('statMic').textContent=muted?'Muted':'On (simulated)';
+  }
+
+  el('startBtn').addEventListener('click',startMatching);
+  el('cancelBtn').addEventListener('click',function(){goHome('Search cancelled')});
+  el('nextBtn').addEventListener('click',startMatching);
+  el('endBtn').addEventListener('click',function(){goHome('Call ended — ready again')});
+  el('muteBtn').addEventListener('click',function(){muted=!muted;updateMute()});
+
+  el('reportBtn').addEventListener('click',function(){
+    stopTimers();setStatus('Disconnected');
+    el('reportOverlay').classList.add('open');
+  });
+  document.querySelectorAll('.reason').forEach(function(r){
+    r.addEventListener('click',function(){
+      document.querySelectorAll('.reason').forEach(function(x){x.setAttribute('aria-pressed','false')});
+      r.setAttribute('aria-pressed','true');
+    });
+  });
+  function closeReport(note){
+    el('reportOverlay').classList.remove('open');
+    goHome(note);
+  }
+  el('blockBtn').addEventListener('click',function(){closeReport('Blocked & reported — thank you')});
+  el('skipReportBtn').addEventListener('click',function(){closeReport('Ready when you are')});
+})();
+</script>
+</body>
+</html>

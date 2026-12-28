@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="GapShap">
+  <rect width="512" height="512" rx="112" fill="#0A0E1A"/>
+  <rect x="8" y="8" width="496" height="496" rx="104" fill="none" stroke="#2A3658" stroke-width="4"/>
+  <g>
+    <rect x="86" y="206" width="34" height="100" rx="17" fill="#FFB454"/>
+    <rect x="146" y="156" width="34" height="200" rx="17" fill="#FFB454"/>
+    <rect x="206" y="106" width="34" height="300" rx="17" fill="#FFB454"/>
+    <rect x="266" y="146" width="34" height="220" rx="17" fill="#2DD4BF"/>
+    <rect x="326" y="186" width="34" height="140" rx="17" fill="#2DD4BF"/>
+    <rect x="386" y="226" width="34" height="60" rx="17" fill="#2DD4BF"/>
+  </g>
+</svg>

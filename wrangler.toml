@@ -1,0 +1,60 @@
+# GapShap — Cloudflare Worker configuration.
+#
+# One Worker serves everything:
+#   - the built single-page app (Workers Static Assets, ./dist)
+#   - the /api routes (matchmaking, signalling, report/block)
+#   - the MatchmakerRoom Durable Object
+#
+# Deploy with: npm run deploy
+
+name = "gapshap"
+main = "worker/index.ts"
+compatibility_date = "2025-06-01"
+
+# --- Static assets -------------------------------------------------------
+# The Vite build output. Requests that do not match an /api route are
+# served from here, so the whole app lives on one origin.
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+
+# --- Durable Object: matchmaker ------------------------------------------
+# A single hibernating MatchmakerRoom holds the waiting queue and relays
+# WebRTC signalling between paired peers. Voice itself never passes
+# through the Worker; it flows peer-to-peer over WebRTC.
+[[durable_objects.bindings]]
+name = "MATCHMAKER"
+class_name = "MatchmakerRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["MatchmakerRoom"]
+
+# --- D1 database (optional, for reports / bans) ---------------------------
+# Used to store report records and ban entries. The app runs without it,
+# but reporting and enforcement need somewhere durable to land.
+#
+# Create it once, then paste the returned database_id below:
+#   npx wrangler d1 create gapshap
+# Then apply the schema:
+#   npx wrangler d1 migrations apply gapshap --remote
+[[d1_databases]]
+binding = "DB"
+database_name = "gapshap"
+# TODO: replace with the database_id printed by `wrangler d1 create gapshap`.
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+# --- Variables and secrets -----------------------------------------------
+# Non-secret configuration goes in [vars]. Secrets never go in this file
+# and are never committed; set them with `wrangler secret put`, e.g.:
+#
+#   npx wrangler secret put TURN_KEY_ID
+#   npx wrangler secret put TURN_API_TOKEN
+#
+# Those two are only needed if you enable Cloudflare Realtime TURN as a
+# relay fallback for peers whose NAT blocks a direct connection. Without
+# them the app still works; some pairs behind strict NATs just will not
+# connect. See the README for details.
+[vars]
+# TURN_KEY_ID and TURN_API_TOKEN are secrets, not vars. Do not add them here.
