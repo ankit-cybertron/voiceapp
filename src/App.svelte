@@ -44,6 +44,7 @@
   );
   let ageChecked = $state(ageRemembered);
   let starting = $state(false);
+  let duplicateTab = $state(false);
   let online = $state<number | null>(null);
   let wsState = $state<SocketState>('connecting');
   let muted = $state(false);
@@ -343,7 +344,7 @@
   // ---------- flow ----------
 
   async function start(): Promise<void> {
-    if (starting || !ageChecked) return;
+    if (starting || !ageChecked || duplicateTab) return;
     if (stage !== 'home' && stage !== 'mic-error') return;
     starting = true;
     errorNote = '';
@@ -706,11 +707,72 @@
   // ---------- lifecycle ----------
 
   onMount(() => {
+    // One active session per browser: a second tab/window is blocked so
+    // the same person cannot queue twice or match themselves. The owning
+    // tab heartbeats a localStorage lock; a stale lock (closed tab) frees
+    // the slot within a few seconds.
+    const tabId =
+      typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : String(Math.random());
+    const LOCK_KEY = 'gapshap:active-tab';
+    const readLock = (): { id: string; ts: number } | null => {
+      try {
+        const raw = localStorage.getItem(LOCK_KEY);
+        return raw ? (JSON.parse(raw) as { id: string; ts: number }) : null;
+      } catch {
+        return null;
+      }
+    };
+    const claimLock = () => {
+      try {
+        localStorage.setItem(LOCK_KEY, JSON.stringify({ id: tabId, ts: Date.now() }));
+      } catch {
+        /* storage unavailable: allow the session */
+      }
+    };
+    const existing = readLock();
+    if (existing && existing.id !== tabId && Date.now() - existing.ts < 3500) {
+      duplicateTab = true;
+    } else {
+      claimLock();
+    }
+    const lockTimer = setInterval(() => {
+      const lock = readLock();
+      if (!duplicateTab) {
+        if (lock && lock.id !== tabId && Date.now() - lock.ts < 3500) {
+          // Another tab took over: end anything here and block this tab.
+          duplicateTab = true;
+          closePeer();
+          stopMic();
+          client?.close();
+          stage = 'home';
+        } else {
+          claimLock();
+        }
+      } else if (!lock || Date.now() - lock.ts >= 3500) {
+        // Owning tab closed: take over cleanly.
+        claimLock();
+        location.reload();
+      }
+    }, 1000);
+    const releaseLock = () => {
+      const lock = readLock();
+      if (lock?.id === tabId) {
+        try {
+          localStorage.removeItem(LOCK_KEY);
+        } catch {
+          /* ignore */
+        }
+      }
+    };
+    window.addEventListener('pagehide', releaseLock);
+
     client = new GapShapClient({
       onMessage: handleServerMessage,
       onStateChange: handleSocketState,
     });
-    client.connect();
+    if (!duplicateTab) client.connect();
 
     const tickTimer = setInterval(() => {
       if (stage === 'matching' && waitStartedAt !== null) {
@@ -759,6 +821,9 @@
     window.addEventListener('pagehide', onPageHide);
 
     return () => {
+      clearInterval(lockTimer);
+      window.removeEventListener('pagehide', releaseLock);
+      releaseLock();
       clearInterval(tickTimer);
       clearInterval(statsTimer);
       window.removeEventListener('keydown', onKeydown);
@@ -774,7 +839,7 @@
   });
 </script>
 
-<div class="app">
+<div class="app" class:in-call={stage === 'call'}>
   <header class="topbar">
     <div class="brand">
       <img class="brand-icon" src="/icon.svg" alt="" aria-hidden="true" />
@@ -785,16 +850,6 @@
       {pillLabel}
     </span>
     <div class="top-meta">
-  <a
-    class="github-link"
-    href="https://github.com/ankit-cybertron/voiceapp"
-    target="_blank"
-    rel="noopener noreferrer"
-    aria-label="GapShap on GitHub"
-  >
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
-    GitHub
-  </a>
   <p class="version" aria-label="App version">v{appVersion}</p>
     </div>
   </header>
@@ -895,7 +950,8 @@
           </p>
         </div>
       {:else if stage === 'call'}
-        <div class="view">
+        <div class="view call-layout">
+          <div class="call-main">
           <div class="avatar-ring" class:speaking={speaking && !peerMuted} class:peer-muted={peerMuted} aria-hidden="true">
             <div class="avatar">
               <svg
@@ -989,7 +1045,9 @@
           <p class="fineprint">
             Next and End are instant. <b>Report disconnects first</b>, then asks why.
           </p>
-          <div class="chat" aria-label="In-call chat">
+          </div>
+          <aside class="chat" aria-label="In-call chat">
+            <p class="chat-title">Chat</p>
             <div class="chat-log" bind:this={chatBox} aria-live="polite">
               {#if chatMessages.length === 0}
                 <p class="chat-empty">Chat here during the call. Messages are not stored and disappear when the call ends.</p>
@@ -1013,7 +1071,7 @@
                 Send
               </button>
             </div>
-          </div>
+          </aside>
         </div>
       {:else if stage === 'mic-error'}
         <div class="view">
@@ -1107,6 +1165,32 @@
     </section>
 
   </main>
+
+  {#if duplicateTab}
+    <div class="overlay" role="dialog" aria-modal="true" aria-labelledby="dup-title">
+      <div class="sheet">
+        <h2 id="dup-title">GapShap is already open</h2>
+        <p>
+          Only one GapShap session can run in this browser at a time. Close
+          this tab, or take over here and the other tab will be blocked.
+        </p>
+        <button
+          class="cta"
+          type="button"
+          onclick={() => {
+            try {
+              localStorage.removeItem('gapshap:active-tab');
+            } catch {
+              /* ignore */
+            }
+            location.reload();
+          }}
+        >
+          Use this tab instead
+        </button>
+      </div>
+    </div>
+  {/if}
 </div>
 
 <!-- Remote voice. Autoplay is attempted on match; if the browser blocks
