@@ -39,7 +39,7 @@ export type ClientMessageType = ClientMessage['type'];
 /**
  * Messages the server sends over the WebSocket.
  *
- * `online` is always a bucketed count (see bucketOnline in matchmaker.ts),
+ * `online` is the exact connected count,
  * never an exact head-count at larger scales.
  *
  * `polite` follows the WebRTC "perfect negotiation" pattern: the peer that

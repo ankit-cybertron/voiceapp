@@ -950,12 +950,101 @@ input:focus-visible {
 }
 
 .version {
-  position: fixed;
-  right: 12px;
-  bottom: 8px;
   color: var(--muted);
   font-size: 11px;
   margin: 0;
   opacity: 0.7;
   pointer-events: none;
+}
+
+/* In-call side chat: ephemeral, page memory only. */
+.chat {
+  width: min(520px, 100%);
+  margin-top: 16px;
+  text-align: left;
+}
+
+.chat-log {
+  max-height: 168px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 2px;
+}
+
+.chat-empty {
+  color: var(--muted);
+  font-size: 12.5px;
+  text-align: center;
+  margin: 8px 0;
+}
+
+.chat-msg {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  max-width: 82%;
+  align-self: flex-start;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+
+.chat-msg.me {
+  align-self: flex-end;
+  background: rgba(255, 180, 84, 0.18);
+}
+
+.chat-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.chat-row input {
+  flex: 1;
+  min-height: 46px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  padding: 10px 14px;
+  font: inherit;
+}
+
+.chat-row button {
+  min-height: 46px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--amber);
+  color: var(--on-amber);
+  font-weight: 800;
+  padding: 10px 18px;
+}
+
+.chat-row button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.github-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  text-decoration: none;
+  opacity: 0.85;
+}
+
+.github-link:hover {
+  color: var(--text);
+}
+
+.app-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 4px 0;
 }

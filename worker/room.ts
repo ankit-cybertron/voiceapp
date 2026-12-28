@@ -23,7 +23,7 @@
 // priority automatically (peer-left/disconnected, then queued/matched),
 // so they do not have to press anything to find the next person.
 
-import { Matchmaker, bucketOnline } from './matchmaker';
+import { Matchmaker } from './matchmaker';
 import type {
   ClientMessage,
   Env,
@@ -153,6 +153,7 @@ export class MatchmakerRoom implements DurableObject {
     this.sockets.set(sessionId, server);
     this.matchmaker.connect(sessionId);
     this.send(server, { type: 'welcome', online: this.online() });
+    this.broadcastOnline();
     this.scheduleAlarm();
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -203,10 +204,18 @@ export class MatchmakerRoom implements DurableObject {
     }
   }
 
+  /** Push the exact online count to everyone when it changes. */
+  private broadcastOnline(): void {
+    const online = this.online();
+    for (const ws of this.ctx.getWebSockets()) {
+      this.send(ws, { type: 'pong', online });
+    }
+  }
+
   private online(): number {
     this.hydrate();
     // Live sockets are authoritative; the matchmaker set mirrors them.
-    return bucketOnline(this.ctx.getWebSockets().length);
+    return this.ctx.getWebSockets().length;
   }
 
   private send(ws: WebSocket, message: ServerMessage): boolean {
@@ -656,6 +665,7 @@ export class MatchmakerRoom implements DurableObject {
         await this.matchWaiting();
       }
     }
+    this.broadcastOnline();
   }
 
   // --- alarm: ghost reaping ------------------------------------------------------

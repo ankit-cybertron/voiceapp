@@ -49,6 +49,11 @@
   let muted = $state(false);
   let speaking = $state(false);
   let peerMuted = $state(false);
+  // In-call side chat: page memory only, never stored anywhere.
+  let chatMessages = $state<{ from: 'me' | 'them'; text: string }[]>([]);
+  let chatDraft = $state('');
+  let chatBox = $state<HTMLDivElement | null>(null);
+  let lastChatAt = 0;
   let waitSec = $state(0);
   let callSec = $state(0);
   let micState = $state<MicState>('not-asked');
@@ -84,15 +89,9 @@
 
   // ---------- derived display state ----------
 
-  const onlineLabel = $derived.by(() => {
-    if (online === null) return 'Connecting…';
-    if (online <= 1) return 'Quiet right now';
-    if (online < 10) return 'A few people online';
-    if (online < 50) return '10+ online';
-    if (online < 200) return '50+ online';
-    if (online < 1000) return '200+ online';
-    return '1000+ online';
-  });
+  const onlineLabel = $derived(
+    online === null ? 'Connecting…' : `${online} online`,
+  );
 
   const pillLabel = $derived(
     wsState === 'open'
@@ -220,6 +219,8 @@
     stopLevelMeter();
     speaking = false;
     peerMuted = false;
+    chatMessages = [];
+    chatDraft = '';
     audioBlocked = false;
     connState = 'new';
     connKind = 'unknown';
@@ -412,6 +413,19 @@
     goHome('Call ended — ready again');
   }
 
+  function sendChat(): void {
+    const text = chatDraft.trim().slice(0, 500);
+    if (!text || stage !== 'call') return;
+    const now = Date.now();
+    if (now - lastChatAt < 400) return;
+    lastChatAt = now;
+    if (client?.send({ type: 'signal', data: { chat: text } })) {
+      chatMessages = [...chatMessages.slice(-99), { from: 'me', text }];
+      chatDraft = '';
+      void tick().then(() => chatBox?.scrollTo({ top: chatBox.scrollHeight }));
+    }
+  }
+
   function toggleMute(): void {
     if (stage !== 'call') return;
     setMuted(!muted);
@@ -494,7 +508,13 @@
         void handleMatched(message);
         break;
       case 'signal':
-        if ('mute' in message.data) {
+        if ('chat' in message.data) {
+          const text = String(message.data.chat).slice(0, 500);
+          if (text) {
+            chatMessages = [...chatMessages.slice(-99), { from: 'them', text }];
+            void tick().then(() => chatBox?.scrollTo({ top: chatBox.scrollHeight }));
+          }
+        } else if ('mute' in message.data) {
           peerMuted = message.data.mute;
           if (peerMuted) speaking = false;
         } else if (peer) {
@@ -956,6 +976,31 @@
           <p class="fineprint">
             Next and End are instant. <b>Report disconnects first</b>, then asks why.
           </p>
+          <div class="chat" aria-label="In-call chat">
+            <div class="chat-log" bind:this={chatBox} aria-live="polite">
+              {#if chatMessages.length === 0}
+                <p class="chat-empty">Chat here during the call. Messages are not stored and disappear when the call ends.</p>
+              {/if}
+              {#each chatMessages as msg, i (i)}
+                <p class="chat-msg" class:me={msg.from === 'me'}>{msg.text}</p>
+              {/each}
+            </div>
+            <div class="chat-row">
+              <input
+                type="text"
+                maxlength="500"
+                placeholder="Type a message…"
+                aria-label="Chat message"
+                bind:value={chatDraft}
+                onkeydown={(e) => {
+                  if (e.key === 'Enter') sendChat();
+                }}
+              />
+              <button type="button" onclick={sendChat} disabled={!chatDraft.trim()}>
+                Send
+              </button>
+            </div>
+          </div>
         </div>
       {:else if stage === 'mic-error'}
         <div class="view">
@@ -1049,7 +1094,19 @@
     </section>
 
   </main>
-
+  <div class="app-foot">
+  <a
+    class="github-link"
+    href="https://github.com/ankit-cybertron/voiceapp"
+    target="_blank"
+    rel="noopener noreferrer"
+    aria-label="GapShap on GitHub"
+  >
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+    GitHub
+  </a>
+  <p class="version" aria-label="App version">v{appVersion}</p>
+  </div>
 </div>
 
 <!-- Remote voice. Autoplay is attempted on match; if the browser blocks

@@ -2,7 +2,7 @@
 //
 // Routes:
 //   GET /api/health  -> { ok: true }
-//   GET /api/stats   -> { online } (bucketed, from the Durable Object)
+//   GET /api/stats   -> { online } (exact count, from the Durable Object)
 //   GET /api/ws      -> WebSocket upgrade, handed to MatchmakerRoom
 //   everything else  -> static assets (the built single-page app)
 

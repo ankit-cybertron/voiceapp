@@ -14,7 +14,8 @@
 export type SignalData =
   | { description: RTCSessionDescriptionInit }
   | { candidate: RTCIceCandidateInit | null }
-  | { mute: boolean };
+  | { mute: boolean }
+  | { chat: string };
 
 /** Reason slugs sent with a report. 'unspecified' is the disconnect-first
  *  report sent the moment Report is tapped, before a reason is picked. */

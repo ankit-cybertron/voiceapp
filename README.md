@@ -1,6 +1,8 @@
 # GapShap
 
-Anonymous 1:1 voice-only random calls in the browser. No signup, no video, no profile — open the page, tap once, and talk to a stranger. Tap again for the next person.
+**Live:** https://gapshap.callroom.workers.dev/ · **Code:** https://github.com/ankit-cybertron/voiceapp
+
+Anonymous 1:1 voice-only random calls in the browser, with a small text chat beside the call while you talk. No signup, no video, no profile — open the page, tap once, and talk to a stranger. Tap again for the next person.
 
 GapShap is a small, deliberately simple take on random voice chat: everything happens on a single-page dashboard (idle, searching, in-call, and ended states all live on the same page), the servers stay light, and the actual voice never touches a server at all — it flows peer-to-peer over WebRTC with the Opus codec.
 
@@ -10,12 +12,15 @@ Random voice chat is fun, but the usual versions ask for a lot: an account, a ca
 
 ## Features
 
-- **Voice only** — no video, no text chat, no images.
+- **Voice first** — no video, no images. A small text chat sits beside the call while you talk; messages are never stored and disappear when the call ends.
 - **No signup** — no account, no email, no profile. You are anonymous by default.
 - **Single-page dashboard** — searching, connected, and call-ended states swap in place; no navigation, no new tabs.
 - **Peer-to-peer audio** — WebRTC + Opus, so voice goes directly between the two browsers.
 - **Light backend** — one Cloudflare Worker, one hibernating Durable Object for matchmaking and signalling, static assets for the frontend.
-- **Report and block** — end a call, report the other person, and avoid being matched with them again.
+- **Exact online count** — the header shows how many people are connected right now, no inflated numbers.
+- **Peer-muted state** — when the other person mutes, their waves freeze red on your screen.
+- **Report and block** — report disconnects first, then returns you to searching; reported people are not matched with you again.
+- **Remembered 18+ confirmation** — confirmed once, stored only in your browser, no checkbox on return visits.
 - **Optional TURN relay** — Cloudflare Realtime TURN can be enabled as a fallback for peers whose NAT blocks a direct connection.
 
 ## Architecture
@@ -168,6 +173,7 @@ For local development, put secrets in a `.dev.vars` file (already covered by `.g
 ## Safety and privacy
 
 - **18+ only.** GapShap is for adults. Random voice chat with strangers is not suitable for minors, and the app says so up front.
+- **In-call chat is not stored.** Chat messages are relayed to the other person during the call and kept only in page memory. They are never written to a database and are cleared when the call ends, you tap Next, or you report.
 - **No recording.** Calls are peer-to-peer and are not recorded, transcribed, or stored by the server. There is no call history to leak because none is kept.
 - **Report and block.** If someone is abusive, end the call and report them. Reports can lead to bans, and blocked peers are kept out of your future matches.
 - **An honest note on IP exposure:** peer-to-peer WebRTC means the two browsers connect directly, so each side can technically learn the other's IP address from the connection. This is inherent to how WebRTC works, not something GapShap adds. A TURN relay (when enabled and used) hides this, but direct connections are preferred for latency and cost. Do not share personal details — your real name, address, school, workplace, social handles — with strangers on a call.
