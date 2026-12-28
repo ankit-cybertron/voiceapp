@@ -92,7 +92,7 @@ export class Matchmaker {
   }
 
   bucketedOnline(): number {
-    return bucketOnline(this.connected.size);
+    return this.connected.size;
   }
 
   // --- queue --------------------------------------------------------------
