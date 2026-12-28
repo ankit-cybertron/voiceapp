@@ -13,7 +13,8 @@
 /** WebRTC signalling payload, relayed verbatim to the other peer. */
 export type SignalData =
   | { description: RTCSessionDescriptionInit }
-  | { candidate: RTCIceCandidateInit | null };
+  | { candidate: RTCIceCandidateInit | null }
+  | { mute: boolean };
 
 /** Reason slugs sent with a report. 'unspecified' is the disconnect-first
  *  report sent the moment Report is tapped, before a reason is picked. */

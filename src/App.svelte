@@ -31,25 +31,23 @@
 
   // How long a dropped socket gets to come back before we stop searching
   // and switch the mic off, so nobody is matched while away from the page.
-  // In-app browsers (WhatsApp, Instagram, etc.) often block the mic
-  // permission popup entirely, so warn before the user taps Start.
-  const inAppBrowser =
-    typeof navigator !== 'undefined' &&
-    /FBAN|FBAV|Instagram|WhatsApp|Line\/|Telegram|MicroMessenger/i.test(
-      navigator.userAgent,
-    );
-
   const RECONNECT_GRACE_MS = 20_000;
   const CALL_FAIL_GRACE_MS = 8_000;
 
   let stage = $state<Stage>('home');
-  let ageChecked = $state(false);
+  // Returning users who already confirmed 18+ skip the checkbox; the
+  // confirmation is stored only in this browser's local storage.
+  let ageRemembered = $state(
+    typeof localStorage !== 'undefined' &&
+      localStorage.getItem('gapshap:age-confirmed') === '1',
+  );
+  let ageChecked = $state(ageRemembered);
   let starting = $state(false);
   let online = $state<number | null>(null);
   let wsState = $state<SocketState>('connecting');
   let muted = $state(false);
   let speaking = $state(false);
-  let peopleMet = $state(0);
+  let peerMuted = $state(false);
   let waitSec = $state(0);
   let callSec = $state(0);
   let micState = $state<MicState>('not-asked');
@@ -103,71 +101,7 @@
         : 'Reconnecting…',
   );
 
-  const statusText = $derived.by(() => {
-    switch (stage) {
-      case 'matching':
-        return wsState === 'open' ? 'Searching' : 'Reconnecting';
-      case 'call':
-        return connState === 'connected' ? 'In call' : 'Connecting';
-      case 'report':
-        return 'Disconnected';
-      case 'mic-error':
-        return 'Mic blocked';
-      default:
-        return 'Idle';
-    }
-  });
 
-  const micText = $derived.by(() => {
-    if (muted && (stage === 'call' || stage === 'matching')) return 'Muted';
-    switch (micState) {
-      case 'requesting':
-        return 'Asking…';
-      case 'on':
-        return 'On';
-      case 'off':
-        return 'Off';
-      case 'blocked':
-        return 'Blocked';
-      default:
-        return 'Not asked yet';
-    }
-  });
-
-  const micClass = $derived(
-    micText === 'On'
-      ? 'good'
-      : micText === 'Muted' || micText === 'Asking…'
-        ? 'warn'
-        : micText === 'Blocked'
-          ? 'bad'
-          : '',
-  );
-
-  const connectionText = $derived.by(() => {
-    if (stage === 'call') {
-      if (connState === 'connected') {
-        if (connKind === 'direct') return 'Direct';
-        if (connKind === 'relay') return 'Relay';
-        return 'Connected';
-      }
-      if (connState === 'disconnected') return 'Reconnecting…';
-      if (connState === 'failed') return 'Failed';
-      return 'Connecting…';
-    }
-    if (stage === 'matching') return wsState === 'open' ? 'Waiting' : 'Reconnecting…';
-    return '—';
-  });
-
-  const connectionClass = $derived(
-    connectionText === 'Direct' || connectionText === 'Connected'
-      ? 'good'
-      : connectionText === 'Failed'
-        ? 'bad'
-        : connectionText === '—'
-          ? ''
-          : 'warn',
-  );
 
   const qualityText = $derived.by(() => {
     switch (stage) {
@@ -198,9 +132,9 @@
     return 0;
   });
 
-  const stageTimerText = $derived(stage === 'call' ? formatPadded(callSec) : 'GapShap');
 
   const speakingTagText = $derived.by(() => {
+    if (peerMuted) return 'They are muted';
     if (muted) return 'You are muted';
     if (connState !== 'connected') return 'Connecting…';
     if (speaking) return "They're speaking";
@@ -208,7 +142,7 @@
   });
 
   const speakingTagClass = $derived(
-    muted ? 'muted' : speaking && connState === 'connected' ? '' : 'idle',
+    peerMuted ? 'peer-muted' : muted ? 'muted' : speaking && connState === 'connected' ? '' : 'idle',
   );
 
   const matchingSub = $derived.by(() => {
@@ -254,6 +188,10 @@
 
   function setMuted(next: boolean): void {
     muted = next;
+    // Tell the other person, so their waves freeze red while we are muted.
+    if (peer && stage === 'call') {
+      client?.send({ type: 'signal', data: { mute: next } });
+    }
     if (peer) {
       peer.setMuted(next);
     } else if (localStream) {
@@ -280,6 +218,7 @@
     peer = null;
     stopLevelMeter();
     speaking = false;
+    peerMuted = false;
     audioBlocked = false;
     connState = 'new';
     connKind = 'unknown';
@@ -390,15 +329,9 @@
       } else {
         micState = 'blocked';
         micError = {
-          title: 'Mic permission is blocked',
-          body: 'You (or the browser) said no to the microphone, so we cannot start a voice call. Nothing was recorded — we never got access.',
-          steps: [
-            'If no popup appeared, the browser saved an earlier "no" for this site and will not ask again until you reset it below.',
-            'Android Chrome: tap the tune/lock icon in the address bar, open Permissions, set Microphone to Allow, then reload this page.',
-            'iPhone Safari: tap the aA icon in the address bar, open Website Settings, set Microphone to Allow, then reload. Also check Settings > Safari > Microphone is Ask or Allow.',
-            'Opened this link inside WhatsApp or Instagram? Open it in Chrome or Safari instead - in-app browsers block the mic popup.',
-            'Come back here and tap Try again.',
-          ],
+          title: 'Mic permission needed',
+          body: 'Tap Try again and allow the microphone in the popup. Nothing was recorded - we never got access.',
+          steps: [],
         };
       }
       return false;
@@ -498,20 +431,36 @@
     void tick().then(() => reportHeading?.focus());
   }
 
+  // After reporting (or skipping the form), go straight back to searching
+  // for the next person instead of landing on the home page. The mic was
+  // stopped when the report opened, so ask for it again first; the browser
+  // remembers the earlier allow, so normally no popup appears.
+  async function resumeSearching(note: string): Promise<void> {
+    const ok = await acquireMic();
+    if (!ok) {
+      stage = 'mic-error';
+      announce(micError?.title ?? 'Microphone unavailable.');
+      return;
+    }
+    joinQueue();
+    errorNote = note;
+    announce(note);
+  }
+
   function submitReport(): void {
     if (!selectedReason) return;
     suppressErrorsUntil = Date.now() + 3000;
     const sent = client?.send({ type: 'report', reason: selectedReason }) ?? false;
-    if (sent) {
-      goHome('Blocked & reported — thank you');
-    } else {
-      goHome("Disconnected. The report couldn't be sent — you appear to be offline.");
-    }
+    void resumeSearching(
+      sent
+        ? 'Blocked & reported — thank you. Finding someone else.'
+        : "Disconnected. The report couldn't be sent — you appear to be offline. Finding someone else.",
+    );
   }
 
   function skipReport(): void {
     suppressErrorsUntil = Date.now() + 3000;
-    goHome('Ready when you are');
+    void resumeSearching('Finding someone else.');
   }
 
   function backFromMicError(): void {
@@ -544,7 +493,10 @@
         void handleMatched(message);
         break;
       case 'signal':
-        if (peer) {
+        if ('mute' in message.data) {
+          peerMuted = message.data.mute;
+          if (peerMuted) speaking = false;
+        } else if (peer) {
           void peer.handleSignal(message.data);
         } else if (stage === 'call') {
           pendingSignals.push(message.data);
@@ -593,7 +545,6 @@
     const token = matchToken + 1;
     matchToken = token;
     stage = 'call';
-    peopleMet += 1;
     callStartedAt = Date.now();
     callSec = 0;
     connState = 'connecting';
@@ -805,8 +756,8 @@
 <div class="app">
   <header class="topbar">
     <div class="brand">
-      <span class="dot" aria-hidden="true"></span>
-      <span>GapShap<small>Voice only · No signup</small></span>
+      <img class="brand-icon" src="/icon.svg" alt="" aria-hidden="true" />
+      <span>GapShap</span>
     </div>
     <span class="pill" class:reconnecting={wsState !== 'open'}>
       <span class="live-dot" aria-hidden="true">●</span>
@@ -815,42 +766,12 @@
   </header>
 
   <main class="dash">
-    <!-- Left: how it works and house rules -->
-    <aside class="panel" aria-label="How GapShap works">
-      <h3>How it works</h3>
-      <ol class="steps">
-        <li>
-          <span class="n">1</span>
-          <span><b>Tap Start</b>We ask for mic permission, only for the call.</span>
-        </li>
-        <li>
-          <span class="n">2</span>
-          <span><b>Get matched</b>One stranger, voice only. No name, no photo.</span>
-        </li>
-        <li>
-          <span class="n">3</span>
-          <span><b>Talk or skip</b>Next is instant. End anytime. Nothing is recorded.</span>
-        </li>
-      </ol>
-      <h3 class="spaced">House rules</h3>
-      <div class="rule"><i></i><span><b>18+ only.</b> No exceptions.</span></div>
-      <div class="rule">
-        <i></i><span>No abuse, no recording others, no asking for numbers or money.</span>
-      </div>
-      <div class="rule">
-        <i></i><span><b>Report disconnects first</b>, then asks why.</span>
-      </div>
-      <h3 class="spaced">Keyboard</h3>
-      <p class="keys">
-        <kbd>M</kbd> mute · <kbd>N</kbd> next · <kbd>Esc</kbd> end / cancel
-      </p>
-    </aside>
-
     <!-- Centre: single-page stage, every state swaps here -->
     <section class="stage" aria-label="GapShap call stage">
+      {#if stage === 'call'}
       <div class="stage-top">
         <div>
-          <div class="timer">{stageTimerText}</div>
+          <div class="timer">{formatPadded(callSec)}</div>
           <div class="quality">
             <span class="bars" data-level={qualityLevel} aria-hidden="true">
               <i></i><i></i><i></i><i></i>
@@ -858,12 +779,11 @@
             <span>{qualityText}</span>
           </div>
         </div>
-        {#if stage === 'call'}
-          <button class="report-btn" type="button" onclick={openReport}>
-            Report / Block
-          </button>
-        {/if}
+        <button class="report-btn" type="button" onclick={openReport}>
+          Report / Block
+        </button>
       </div>
+      {/if}
 
       {#if errorNote && stage !== 'report'}
         <div class="banner" role="alert">
@@ -876,6 +796,9 @@
 
       {#if stage === 'home'}
         <div class="view">
+          {#if homeNote !== 'Ready when you are'}
+            <p class="home-note" role="status">{homeNote}</p>
+          {/if}
           <div class="wave" aria-hidden="true">
             <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
           </div>
@@ -884,22 +807,23 @@
             One stranger. Voice only. <b>No signup, no profile, no video.</b>
             Skip anytime — the next person is one tap away.
           </p>
-          {#if inAppBrowser}
-            <div class="banner" role="alert">
-              <p>
-                You opened GapShap inside another app, which usually blocks the
-                microphone popup. Tap the menu (⋯) and choose
-                <b>Open in Chrome</b> or <b>Open in Safari</b>, then start there.
-              </p>
-            </div>
-          {/if}
-          <label class="check">
-            <input type="checkbox" bind:checked={ageChecked} />
+          {#if !ageRemembered}
+            <label class="check">
+              <input
+                type="checkbox"
+                bind:checked={ageChecked}
+                onchange={() => {
+                  if (ageChecked) {
+                    localStorage.setItem('gapshap:age-confirmed', '1');
+                  }
+                }}
+              />
             <span>
-              <b>I'm 18 or older</b> and I agree to the house rules. Harassment or
-              recording others gets you blocked.
-            </span>
-          </label>
+              <b>I'm 18 or older</b> and I agree to the house rules: no abuse, no
+              recording others, no asking for numbers or money.
+              </span>
+            </label>
+          {/if}
           <button
             class="cta"
             type="button"
@@ -909,6 +833,9 @@
             {starting ? 'Asking for mic…' : 'Start talking'}
             <small>Mic permission is asked next — only for this call</small>
           </button>
+          {#if ageRemembered}
+            <p class="fineprint">18+ · No abuse, recording, or asking for numbers or money.</p>
+          {/if}
           <p class="fineprint">
             Keep this page open during your call — calling pauses if you switch apps.
             Headphones stop echo and keep it private.
@@ -935,7 +862,7 @@
         </div>
       {:else if stage === 'call'}
         <div class="view">
-          <div class="avatar-ring" class:speaking aria-hidden="true">
+          <div class="avatar-ring" class:speaking={speaking && !peerMuted} class:peer-muted={peerMuted} aria-hidden="true">
             <div class="avatar">
               <svg
                 width="60"
@@ -951,10 +878,17 @@
             </div>
           </div>
           <p class="who">Stranger</p>
-          <p class="who-sub">Anonymous · voice only · not recorded</p>
           <span class="speaking-tag {speakingTagClass}">
             <i aria-hidden="true"></i>{speakingTagText}
           </span>
+          <div
+            class="wave call-wave"
+            class:peer-muted={peerMuted}
+            class:still={!speaking && !peerMuted}
+            aria-hidden="true"
+          >
+            <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+          </div>
           {#if audioBlocked}
             <button class="audio-tap" type="button" onclick={tapToHear}>
               Tap to hear them
@@ -1040,7 +974,7 @@
           </div>
           <h1 class="small">{micError?.title ?? 'Microphone unavailable'}</h1>
           <p class="sub">{micError?.body}</p>
-          {#if micError}
+          {#if micError && micError.steps.length > 0}
             {@const err = micError}
             <div class="howto">
               <b>To fix it:</b>
@@ -1064,13 +998,6 @@
           </p>
         </div>
       {:else if stage === 'report'}
-        <div class="view" aria-hidden="true">
-          <div class="wave still">
-            <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
-          </div>
-          <h1 class="small">Disconnected.</h1>
-          <p class="sub">That call is over and your mic is off.</p>
-        </div>
 
         <div
           class="overlay"
@@ -1102,6 +1029,7 @@
                 {reason.label}<small>{reason.hint}</small>
               </button>
             {/each}
+            <div class="sheet-actions">
             <button
               class="danger-cta"
               type="button"
@@ -1110,41 +1038,17 @@
             >
               Block &amp; report
             </button>
-            {#if !selectedReason}
-              <p class="hint">Pick a reason to send the report.</p>
-            {/if}
             <button class="ghost" type="button" onclick={skipReport}>
-              Skip — back to start
+              Skip — keep searching
             </button>
+            </div>
           </div>
         </div>
       {/if}
     </section>
 
-    <!-- Right: session status -->
-    <aside class="panel" aria-label="Session status">
-      <h3>Your session</h3>
-      <div class="stat"><span>Status</span><b>{statusText}</b></div>
-      <div class="stat"><span>Call time</span><b>{formatPadded(callSec)}</b></div>
-      <div class="stat"><span>People met</span><b>{peopleMet}</b></div>
-      <div class="stat"><span>Mic</span><b class={micClass}>{micText}</b></div>
-      <div class="stat">
-        <span>Connection</span><b class={connectionClass}>{connectionText}</b>
-      </div>
-      <div class="stat"><span>Online</span><b>{onlineLabel}</b></div>
-      <h3 class="spaced">Good to know</h3>
-      <p><b>Voice only.</b> No camera ever turns on here.</p>
-      <p><b>Nothing is recorded</b> and no account is created.</p>
-      <p>
-        Quiet hours can mean a longer wait. We would rather be honest than fake a
-        match.
-      </p>
-    </aside>
   </main>
 
-  <footer>
-    <b>GapShap</b> · 18+ · Voice only · No signup · Report disconnects first
-  </footer>
 </div>
 
 <!-- Remote voice. Autoplay is attempted on match; if the browser blocks
