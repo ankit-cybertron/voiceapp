@@ -1053,6 +1053,7 @@ input:focus-visible {
 
 .chat-row input {
   flex: 1;
+  min-width: 0;
   min-height: 46px;
   border-radius: 14px;
   border: 1px solid var(--line);
