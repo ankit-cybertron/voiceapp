@@ -26,7 +26,19 @@ export type ReportReason =
   | 'personal-details'
   | 'under-18';
 
+export interface FriendInfo { userId: string; code: string; online: boolean }
+export interface PendingRequest { fromUserId: string; fromCode: string }
+
 export type ClientMessage =
+  | { type: 'hello'; userId: string; code: string; pubKey: string; ts: number; sig: string }
+  | { type: 'friend-request-call' }
+  | { type: 'friend-request-respond'; accept: boolean }
+  | { type: 'friend-code-request'; code: string }
+  | { type: 'friend-request-decide'; fromUserId: string; accept: boolean }
+  | { type: 'friend-call'; toUserId: string }
+  | { type: 'friend-call-respond'; accept: boolean }
+  | { type: 'friend-call-cancel' }
+  | { type: 'unfriend'; userId: string }
   | { type: 'join' }
   | { type: 'leave' }
   | { type: 'next' }
@@ -38,7 +50,16 @@ export type ClientMessage =
 export type ServerMessage =
   | { type: 'welcome'; online: number }
   | { type: 'queued'; online: number }
-  | { type: 'matched'; roomId: string; polite: boolean; iceServers: RTCIceServer[] }
+  | { type: 'matched'; roomId: string; polite: boolean; iceServers: RTCIceServer[]; friend?: boolean; peerCode?: string }
+  | { type: 'friends'; friends: FriendInfo[]; pending: PendingRequest[] }
+  | { type: 'friend-presence'; userId: string; online: boolean }
+  | { type: 'friend-request-incoming'; fromCode: string }
+  | { type: 'friend-request-result'; accepted: boolean }
+  | { type: 'friend-code-result'; ok: boolean; message: string }
+  | { type: 'friend-added'; friend: FriendInfo }
+  | { type: 'friend-removed'; userId: string }
+  | { type: 'incoming-call'; fromUserId: string; fromCode: string }
+  | { type: 'friend-call-result'; status: 'declined' | 'busy' | 'offline' | 'cancelled' }
   | { type: 'signal'; data: SignalData }
   | { type: 'peer-left'; reason: string }
   | { type: 'reported' }
@@ -50,6 +71,7 @@ export type SocketState = 'connecting' | 'open' | 'reconnecting' | 'closed';
 export interface ClientHandlers {
   onMessage: (message: ServerMessage) => void;
   onStateChange: (state: SocketState) => void;
+  onOpen?: () => void;
 }
 
 const HEARTBEAT_MS = 20_000;
@@ -124,6 +146,7 @@ export class GapShapClient {
       this.lastSeenAt = Date.now();
       this.setState('open');
       this.startHeartbeat();
+      this.handlers.onOpen?.();
     };
 
     socket.onmessage = (event: MessageEvent) => {

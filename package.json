@@ -3,7 +3,7 @@
   "dependencies": {
     "svelte": "^5.0.0"
   },
-  "description": "GapShap — anonymous 1:1 voice-only random calls in the browser. No signup, no video.",
+  "description": "GapShap — anonymous 1:1 voice calls in the browser, with no-signup friends. No video.",
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250620.0",
     "@sveltejs/vite-plugin-svelte": "^6.0.0",
@@ -28,5 +28,5 @@
     "version:bump": "node scripts/bump-version.mjs"
   },
   "type": "module",
-  "version": "0.1.4"
+  "version": "0.1.5"
 }

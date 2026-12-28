@@ -25,7 +25,19 @@ export interface IceServer {
 }
 
 /** Messages the browser client sends over the WebSocket. */
+export interface FriendInfo { userId: string; code: string; online: boolean }
+export interface PendingRequest { fromUserId: string; fromCode: string }
+
 export type ClientMessage =
+  | { type: 'hello'; userId: string; code: string; pubKey: string; ts: number; sig: string }
+  | { type: 'friend-request-call' }
+  | { type: 'friend-request-respond'; accept: boolean }
+  | { type: 'friend-code-request'; code: string }
+  | { type: 'friend-request-decide'; fromUserId: string; accept: boolean }
+  | { type: 'friend-call'; toUserId: string }
+  | { type: 'friend-call-respond'; accept: boolean }
+  | { type: 'friend-call-cancel' }
+  | { type: 'unfriend'; userId: string }
   | { type: 'join' }
   | { type: 'leave' }
   | { type: 'next' }
@@ -49,7 +61,16 @@ export type ClientMessageType = ClientMessage['type'];
 export type ServerMessage =
   | { type: 'welcome'; online: number }
   | { type: 'queued'; online: number }
-  | { type: 'matched'; roomId: string; polite: boolean; iceServers: IceServer[] }
+  | { type: 'matched'; roomId: string; polite: boolean; iceServers: IceServer[]; friend?: boolean; peerCode?: string }
+  | { type: 'friends'; friends: FriendInfo[]; pending: PendingRequest[] }
+  | { type: 'friend-presence'; userId: string; online: boolean }
+  | { type: 'friend-request-incoming'; fromCode: string }
+  | { type: 'friend-request-result'; accepted: boolean }
+  | { type: 'friend-code-result'; ok: boolean; message: string }
+  | { type: 'friend-added'; friend: FriendInfo }
+  | { type: 'friend-removed'; userId: string }
+  | { type: 'incoming-call'; fromUserId: string; fromCode: string }
+  | { type: 'friend-call-result'; status: 'declined' | 'busy' | 'offline' | 'cancelled' }
   | { type: 'signal'; data: unknown }
   | { type: 'peer-left'; reason: PeerLeftReason }
   | { type: 'reported' }
@@ -73,7 +94,7 @@ export interface TokenBucket {
   updatedAt: number;
 }
 
-export type RateLimitedAction = 'join' | 'next' | 'report' | 'signal' | 'ping';
+export type RateLimitedAction = 'join' | 'next' | 'report' | 'signal' | 'ping' | 'friend';
 
 /**
  * Per-connection state stored in the WebSocket attachment so it survives
@@ -100,4 +121,9 @@ export interface SessionAttachment {
   buckets: Partial<Record<RateLimitedAction, TokenBucket>>;
   /** Peer of a disconnect-first report awaiting its reason slug. */
   pendingReport?: { peerHash: string; roomId: string | null } | null;
+  /** Verified browser identity (friends), set by the hello handshake. */
+  userId?: string | null;
+  code?: string | null;
+  /** Room id for which a friend request was already sent this call. */
+  friendReqRoomId?: string | null;
 }

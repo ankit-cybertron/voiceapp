@@ -6,10 +6,13 @@
     type ServerMessage,
     type SignalData,
     type SocketState,
+    type FriendInfo,
+    type PendingRequest,
   } from './lib/client';
   import { PeerSession, type ConnectionKind } from './lib/rtc';
+  import { getIdentity, type Identity } from './lib/identity';
 
-  type Stage = 'home' | 'matching' | 'call' | 'report' | 'mic-error';
+  type Stage = 'home' | 'matching' | 'call' | 'calling' | 'report' | 'mic-error';
   type MicState = 'not-asked' | 'requesting' | 'on' | 'off' | 'blocked';
 
   interface MicErrorInfo {
@@ -34,6 +37,7 @@
   const appVersion = __APP_VERSION__;
   const RECONNECT_GRACE_MS = 20_000;
   const CALL_FAIL_GRACE_MS = 8_000;
+  const CONNECT_DEADLINE_MS = 25_000;
 
   let stage = $state<Stage>('home');
   // Returning users who already confirmed 18+ skip the checkbox; the
@@ -68,6 +72,26 @@
   let selectedReason = $state<ReportReason | null>(null);
   let reportSendFailed = $state(false);
   let reportAcked = $state(false);
+  let identity = $state<Identity | null>(null);
+  let friends = $state<FriendInfo[]>([]);
+  let pendingReqs = $state<PendingRequest[]>([]);
+  let nicknames = $state<Record<string, string>>((() => {
+    try { return JSON.parse(localStorage.getItem('gapshap:nicknames') ?? '{}'); }
+    catch { return {}; }
+  })());
+  let addCode = $state(new URLSearchParams(location.search).get('add') ?? '');
+  let codeResult = $state('');
+  let friendReqFrom = $state<string | null>(null);
+  let friendReqSent = $state(false);
+  let friendReqDeclined = $state(false);
+  let confirmRemove = $state<string | null>(null);
+  let incomingCall = $state<{ fromUserId: string; fromCode: string } | null>(null);
+  let isFriendCall = $state(false);
+  let peerCode = $state('');
+  let friendReqTimer: ReturnType<typeof setTimeout> | null = null;
+  const alreadyFriendsWithPeer = $derived(
+    peerCode !== '' && friends.some((f) => f.code === peerCode),
+  );
   let remoteAudio = $state<HTMLAudioElement | null>(null);
   let reportHeading = $state<HTMLHeadingElement | null>(null);
 
@@ -95,7 +119,9 @@
   );
 
   const pillLabel = $derived(
-    wsState === 'open'
+    duplicateTab
+      ? 'Open in another tab'
+      : wsState === 'open'
       ? onlineLabel
       : wsState === 'closed'
         ? 'Offline'
@@ -137,6 +163,7 @@
   const speakingTagText = $derived.by(() => {
     if (peerMuted) return 'They are muted';
     if (muted) return 'You are muted';
+    if (connState === 'failed') return 'Connection failed';
     if (connState !== 'connected') return 'Connecting…';
     if (speaking) return "They're speaking";
     return 'Connected — say hello';
@@ -222,6 +249,10 @@
     peerMuted = false;
     chatMessages = [];
     chatDraft = '';
+    friendReqFrom = null;
+    friendReqSent = false;
+    friendReqDeclined = false;
+    if (friendReqTimer !== null) { clearTimeout(friendReqTimer); friendReqTimer = null; }
     audioBlocked = false;
     connState = 'new';
     connKind = 'unknown';
@@ -253,6 +284,7 @@
 
   function goHome(note: string): void {
     closePeer();
+    isFriendCall = false;
     pendingJoin = false;
     clearReconnectDeadline();
     stage = 'home';
@@ -360,6 +392,7 @@
   }
 
   function joinQueue(): void {
+    isFriendCall = false;
     errorNote = '';
     setMuted(false);
     stage = 'matching';
@@ -490,6 +523,75 @@
     }
   }
 
+  // ---------- friends ----------
+  function sendFriendRequestInCall(): void {
+    if (friendReqSent) return;
+    if (client?.send({ type: 'friend-request-call' })) {
+      friendReqSent = true;
+      announce('Friend request sent.');
+    }
+  }
+  function respondFriendRequest(accept: boolean): void {
+    if (friendReqTimer !== null) { clearTimeout(friendReqTimer); friendReqTimer = null; }
+    client?.send({ type: 'friend-request-respond', accept });
+    friendReqFrom = null;
+    announce(accept ? 'You are now friends.' : 'Friend request declined.');
+  }
+  function requestByCode(): void {
+    const code = addCode.trim().toUpperCase();
+    if (!code) return;
+    codeResult = '';
+    client?.send({ type: 'friend-code-request', code });
+  }
+  async function callFriend(f: FriendInfo): Promise<void> {
+    if (!f.online || stage !== 'home') return;
+    errorNote = '';
+    const ok = await acquireMic();
+    if (!ok) { stage = 'mic-error'; return; }
+    peerCode = f.code;
+    stage = 'calling';
+    client?.send({ type: 'friend-call', toUserId: f.userId });
+    announce(`Calling ${nicknames[f.userId] || f.code}.`);
+    setTimeout(() => {
+      if (stage === 'calling') {
+        client?.send({ type: 'friend-call-cancel' });
+        stopMic();
+        goHome('No answer — try again later.');
+      }
+    }, 30_000);
+  }
+  function cancelFriendCall(): void {
+    client?.send({ type: 'friend-call-cancel' });
+    stopMic();
+    goHome('Call cancelled');
+  }
+  async function respondIncomingCall(accept: boolean): Promise<void> {
+    const call = incomingCall;
+    incomingCall = null;
+    if (!call) return;
+    if (!accept) {
+      client?.send({ type: 'friend-call-respond', accept: false });
+      return;
+    }
+    const ok = await acquireMic();
+    if (!ok) {
+      client?.send({ type: 'friend-call-respond', accept: false });
+      stage = 'mic-error';
+      return;
+    }
+    client?.send({ type: 'friend-call-respond', accept: true });
+  }
+  function setNickname(userId: string, name: string): void {
+    nicknames = { ...nicknames, [userId]: name.slice(0, 24) };
+    try { localStorage.setItem('gapshap:nicknames', JSON.stringify(nicknames)); } catch { /* noop */ }
+  }
+  function copyInvite(): void {
+    if (!identity) return;
+    const link = `${location.origin}${location.pathname}?add=${identity.code}`;
+    void navigator.clipboard?.writeText(link).catch(() => undefined);
+    codeResult = 'Your invite link is copied. Send it to a friend.';
+  }
+
   // ---------- server messages ----------
 
   function handleServerMessage(message: ServerMessage): void {
@@ -500,7 +602,7 @@
         online = message.online;
         break;
       case 'matched':
-        if (stage !== 'matching') {
+        if (stage !== 'matching' && stage !== 'calling' && stage !== 'home') {
           // Stale match (for example we cancelled just as it landed):
           // free the room instead of joining a call nobody asked for.
           client?.send({ type: 'end' });
@@ -526,8 +628,14 @@
         break;
       case 'peer-left':
         if (stage === 'call') {
+          const wasFriend = isFriendCall;
           closePeer();
           setMuted(false);
+          if (wasFriend) {
+            stopMic();
+            goHome('Call ended — ready again');
+            break;
+          }
           stage = 'matching';
           waitStartedAt = Date.now();
           waitSec = 0;
@@ -540,6 +648,66 @@
             armReconnectDeadline();
           }
           announce('Stranger disconnected. Finding someone else.');
+        }
+        break;
+      case 'friends':
+        friends = message.friends;
+        pendingReqs = message.pending;
+        break;
+      case 'friend-presence':
+        friends = friends.map((f) =>
+          f.userId === message.userId ? { ...f, online: message.online } : f);
+        break;
+      case 'friend-request-incoming':
+        friendReqFrom = message.fromCode;
+        announce('They want to add you as a friend.');
+        if (friendReqTimer !== null) clearTimeout(friendReqTimer);
+        friendReqTimer = setTimeout(() => {
+          friendReqFrom = null;
+          client?.send({ type: 'friend-request-respond', accept: false });
+        }, 15_000);
+        break;
+      case 'friend-request-result':
+        announce(message.accepted ? 'You are now friends.' : 'They declined the friend request.');
+        if (!message.accepted) {
+          errorNote = 'They declined the friend request.';
+          friendReqDeclined = true;
+        }
+        break;
+      case 'friend-code-result':
+        codeResult = message.message;
+        if (message.ok) addCode = '';
+        break;
+      case 'friend-added':
+        if (!friends.some((f) => f.userId === message.friend.userId)) {
+          friends = [...friends, message.friend];
+        }
+        friendReqSent = true;
+        announce('You are now friends.');
+        break;
+      case 'friend-removed':
+        friends = friends.filter((f) => f.userId !== message.userId);
+        break;
+      case 'incoming-call':
+        if (stage === 'home') {
+          incomingCall = { fromUserId: message.fromUserId, fromCode: message.fromCode };
+          announce('Your friend is calling.');
+          const fromId = message.fromUserId;
+          setTimeout(() => {
+            if (incomingCall?.fromUserId === fromId) incomingCall = null;
+          }, 30_000);
+        } else {
+          client?.send({ type: 'friend-call-respond', accept: false });
+        }
+        break;
+      case 'friend-call-result':
+        if (stage === 'calling') {
+          stopMic();
+          goHome(
+            message.status === 'busy' ? 'They are busy right now.'
+            : message.status === 'offline' ? 'They are offline.'
+            : message.status === 'declined' ? 'They declined the call.'
+            : 'Call cancelled.');
         }
         break;
       case 'reported':
@@ -566,12 +734,26 @@
   ): Promise<void> {
     const token = matchToken + 1;
     matchToken = token;
+    isFriendCall = !!message.friend;
+    peerCode = message.peerCode ?? '';
     stage = 'call';
-    callStartedAt = Date.now();
+    callStartedAt = null;
     callSec = 0;
     connState = 'connecting';
     setMuted(false);
     announce('Matched. Connecting your call.');
+    if (callFailTimer !== null) clearTimeout(callFailTimer);
+    callFailTimer = setTimeout(() => {
+      if (stage !== 'call' || connState === 'connected') return;
+      client?.send({ type: 'end' });
+      closePeer();
+      if (isFriendCall) {
+        stopMic();
+        goHome("That call couldn't connect — try again.");
+      } else {
+        void resumeSearching("That call couldn't connect. Finding someone else.");
+      }
+    }, CONNECT_DEADLINE_MS);
 
     if (!hasLiveMic()) {
       const ok = await acquireMic();
@@ -605,16 +787,8 @@
               clearTimeout(callFailTimer);
               callFailTimer = null;
             }
+            if (callStartedAt === null) callStartedAt = Date.now();
             announce('Connected — say hello.');
-          } else if (state === 'failed') {
-            if (callFailTimer !== null) clearTimeout(callFailTimer);
-            callFailTimer = setTimeout(() => {
-              if (peer !== session || stage !== 'call') return;
-              if (connState !== 'failed') return;
-              client?.send({ type: 'end' });
-              stopMic();
-              goHome("That call couldn't connect — tap Start to try again");
-            }, CALL_FAIL_GRACE_MS);
           }
         },
         onAudioBlocked: () => {
@@ -642,9 +816,11 @@
       return;
     }
     if (state === 'reconnecting' || state === 'connecting') {
-      if (stage === 'call') {
-        // The server ends the room when a socket drops, so the call is
-        // over either way. Search again once we are back, briefly.
+      if (stage === 'call' && isFriendCall) {
+        closePeer();
+        stopMic();
+        goHome('Connection dropped — call ended.');
+      } else if (stage === 'call') {
         closePeer();
         setMuted(false);
         stage = 'matching';
@@ -771,7 +947,20 @@
     client = new GapShapClient({
       onMessage: handleServerMessage,
       onStateChange: handleSocketState,
+      onOpen: () => {
+        void (async () => {
+          const id = identity ?? (await getIdentity().catch(() => null));
+          if (!id || !client) return;
+          identity = id;
+          const { ts, sig } = await id.signHello();
+          client.send({
+            type: 'hello', userId: id.userId, code: id.code,
+            pubKey: id.pubKeyB64, ts, sig,
+          });
+        })();
+      },
     });
+    void getIdentity().then((id) => { identity = id; }).catch(() => undefined);
     if (!duplicateTab) client.connect();
 
     const tickTimer = setInterval(() => {
@@ -795,6 +984,7 @@
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target;
       if (
+        target instanceof HTMLInputElement ||
         target instanceof HTMLTextAreaElement ||
         (target instanceof HTMLElement && target.isContentEditable)
       ) {
@@ -803,12 +993,13 @@
       const key = event.key.toLowerCase();
       if (key === 'm' && stage === 'call') {
         toggleMute();
-      } else if (key === 'n' && stage === 'call') {
+      } else if (key === 'n' && stage === 'call' && !isFriendCall) {
         nextCall();
       } else if (key === 'escape') {
         if (stage === 'report') skipReport();
         else if (stage === 'matching') cancelSearch();
         else if (stage === 'call') endCall();
+        else if (stage === 'calling') cancelFriendCall();
         else if (stage === 'mic-error') backFromMicError();
       }
     };
@@ -903,6 +1094,7 @@
                 bind:checked={ageChecked}
                 onchange={() => {
                   if (ageChecked) {
+                    ageRemembered = true;
                     localStorage.setItem('gapshap:age-confirmed', '1');
                   }
                 }}
@@ -929,6 +1121,68 @@
             Keep this page open during your call — calling pauses if you switch apps.
             Headphones stop echo and keep it private.
           </p>
+          <div class="friends" aria-label="Friends">
+            <div class="friends-head">
+              <h2>Friends</h2>
+              {#if identity}
+                <button type="button" class="my-code" title="Copy your friend code" onclick={() => {
+                  if (identity) void navigator.clipboard?.writeText(identity.code).catch(() => undefined);
+                  codeResult = 'Your friend code is copied.';
+                }}>Your code: {identity.code}</button>
+              {/if}
+            </div>
+            <p class="friends-sub">
+              Your code lives in this browser. Share it or your link; friends
+              can call you directly here.
+            </p>
+            <div class="friend-add">
+              <input
+                type="text"
+                placeholder="Friend code, e.g. GAP-XXXX-XXXX"
+                aria-label="Friend code"
+                bind:value={addCode}
+                oninput={() => (addCode = addCode.toUpperCase())}
+                onkeydown={(e) => { if (e.key === 'Enter') requestByCode(); }}
+              />
+              <button type="button" onclick={requestByCode} disabled={!addCode.trim()}>Add</button>
+              <button type="button" onclick={copyInvite}>Copy invite link</button>
+            </div>
+            {#if codeResult}<p class="friends-note" role="status">{codeResult}</p>{/if}
+            {#each pendingReqs as req (req.fromUserId)}
+              <div class="friend-row">
+                <span class="friend-name">{req.fromCode} wants to be friends</span>
+                <button type="button" class="mini-btn accept" onclick={() =>
+                  client?.send({ type: 'friend-request-decide', fromUserId: req.fromUserId, accept: true })}>Accept</button>
+                <button type="button" class="mini-btn" onclick={() =>
+                  client?.send({ type: 'friend-request-decide', fromUserId: req.fromUserId, accept: false })}>Decline</button>
+              </div>
+            {/each}
+            {#if friends.length === 0 && pendingReqs.length === 0}
+              <p class="friends-empty">No friends yet. Add one during a call, or share your code above.</p>
+            {/if}
+            {#each friends as f (f.userId)}
+              <div class="friend-row">
+                <span class="presence" class:on={f.online} aria-hidden="true"></span>
+                <input
+                  class="friend-nick"
+                  aria-label={`Nickname for ${f.code}`}
+                  placeholder="Nickname (optional)" maxlength="24"
+                  value={nicknames[f.userId] ?? ''}
+                  oninput={(e) => setNickname(f.userId, e.currentTarget.value)}
+                />
+                <span class="friend-code">{f.code}</span>
+                <button type="button" class="mini-btn accept" disabled={!f.online} onclick={() => void callFriend(f)}>
+                  {f.online ? 'Call' : 'Offline'}
+                </button>
+                <button type="button" class="mini-btn" aria-label={`Remove ${f.code}`} onclick={() => {
+                  if (confirmRemove === f.userId) {
+                    confirmRemove = null;
+                    client?.send({ type: 'unfriend', userId: f.userId });
+                  } else confirmRemove = f.userId;
+                }}>{confirmRemove === f.userId ? 'Confirm remove?' : 'Remove'}</button>
+              </div>
+            {/each}
+          </div>
         </div>
       {:else if stage === 'matching'}
         <div class="view">
@@ -949,6 +1203,16 @@
             Your mic stays on this device until you're matched. Nothing is sent yet.
           </p>
         </div>
+      {:else if stage === 'calling'}
+        <div class="view">
+          <div class="ring-wrap" aria-hidden="true">
+            <div class="ring"><div class="core"><div><span>calling</span></div></div></div>
+          </div>
+          <h1 class="small">Calling {friends.find((f) => f.code === peerCode && nicknames[f.userId]) ? nicknames[friends.find((f) => f.code === peerCode)!.userId] : peerCode}…</h1>
+          <p class="sub">Waiting for them to accept. Voice and chat start when they pick up.</p>
+          <div class="spacer"></div>
+          <button class="ghost" type="button" onclick={cancelFriendCall}>Cancel call</button>
+        </div>
       {:else if stage === 'call'}
         <div class="view call-layout">
           <div class="call-main">
@@ -967,7 +1231,7 @@
               </svg>
             </div>
           </div>
-          <p class="who">Stranger</p>
+          <p class="who">{isFriendCall ? (friends.find((f) => f.code === peerCode && nicknames[f.userId]) ? nicknames[friends.find((f) => f.code === peerCode)!.userId] : peerCode || 'Friend') : 'Stranger'}</p>
           <span class="speaking-tag {speakingTagClass}">
             <i aria-hidden="true"></i>{speakingTagText}
           </span>
@@ -985,7 +1249,7 @@
             </button>
           {/if}
           <div class="spacer"></div>
-          <div class="controls">
+          <div class="controls" class:two={isFriendCall}>
             <button
               class="ctl"
               class:muted
@@ -1011,6 +1275,7 @@
               <span>{muted ? 'Unmute' : 'Mute'}</span>
               <small>{muted ? 'Mic off' : 'Mic on'} · M</small>
             </button>
+            {#if !isFriendCall}
             <button class="ctl next" type="button" onclick={nextCall}>
               <svg
                 width="25"
@@ -1026,6 +1291,7 @@
               </svg>
               Next<small>New stranger · N</small>
             </button>
+            {/if}
             <button class="ctl end" type="button" onclick={endCall}>
               <svg
                 width="25"
@@ -1043,11 +1309,19 @@
             </button>
           </div>
           <p class="fineprint">
-            Next and End are instant. <b>Report disconnects first</b>, then asks why.
+            {isFriendCall ? 'End is instant.' : 'Next and End are instant.'}
+            <b>Report disconnects first</b>, then asks why.
           </p>
           </div>
           <aside class="chat" aria-label="In-call chat">
-            <p class="chat-title">Chat</p>
+            <div class="chat-head">
+              <p class="chat-title">Chat</p>
+              {#if !isFriendCall && !alreadyFriendsWithPeer}
+                <button type="button" class="mini-btn accept" disabled={friendReqSent} onclick={sendFriendRequestInCall}>
+                  {friendReqDeclined ? 'Request declined' : friendReqSent ? 'Request sent' : 'Add friend'}
+                </button>
+              {/if}
+            </div>
             <div class="chat-log" bind:this={chatBox} aria-live="polite">
               {#if chatMessages.length === 0}
                 <p class="chat-empty">Chat here during the call. Messages are not stored and disappear when the call ends.</p>
@@ -1166,6 +1440,32 @@
 
   </main>
 
+  {#if friendReqFrom !== null && stage === 'call'}
+    <div class="overlay popup-overlay" role="dialog" aria-modal="true" aria-labelledby="freq-title">
+      <div class="sheet popup-sheet">
+        <h2 id="freq-title">They want to add you as a friend</h2>
+        <p>{friendReqFrom} can then call you directly on GapShap. No name or number is shared. The call keeps running either way. This request expires in 15 seconds.</p>
+        <div class="popup-actions">
+          <button class="cta popup-accept" type="button" autofocus onclick={() => respondFriendRequest(true)}>Accept</button>
+          <button class="ghost" type="button" onclick={() => respondFriendRequest(false)}>Decline</button>
+        </div>
+      </div>
+    </div>
+  {/if}
+
+  {#if incomingCall}
+    <div class="overlay popup-overlay" role="dialog" aria-modal="true" aria-labelledby="incall-title">
+      <div class="sheet popup-sheet">
+        <h2 id="incall-title">Your friend is calling</h2>
+        <p>{incomingCall.fromCode} wants to talk. Voice and chat, nothing stored.</p>
+        <div class="popup-actions">
+          <button class="cta popup-accept" type="button" autofocus onclick={() => void respondIncomingCall(true)}>Accept</button>
+          <button class="ghost" type="button" onclick={() => void respondIncomingCall(false)}>Decline</button>
+        </div>
+      </div>
+    </div>
+  {/if}
+
   {#if duplicateTab}
     <div class="overlay" role="dialog" aria-modal="true" aria-labelledby="dup-title">
       <div class="sheet">
@@ -1177,6 +1477,7 @@
         <button
           class="cta"
           type="button"
+          autofocus
           onclick={() => {
             try {
               localStorage.removeItem('gapshap:active-tab');

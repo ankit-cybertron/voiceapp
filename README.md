@@ -14,6 +14,7 @@ Random voice chat is fun, but the usual versions ask for a lot: an account, a ca
 
 - **Voice first** — no video, no images. A small text chat sits beside the call while you talk; messages are never stored and disappear when the call ends.
 - **No signup** — no account, no email, no profile. You are anonymous by default.
+- **Friends, still no signup** — your browser silently generates a keypair; your friend code (like `GAP-XXXX-XXXX`) is derived from it. Add someone during a call (they get a popup and can accept or decline), or share your code/invite link and accept their request when you next visit. Friends see each other's online status and can call each other directly, skipping the random queue. Nicknames are stored only in your own browser. The server stores only hashed IDs, friend edges and pending code requests — never names, chat or calls.
 - **Single-page dashboard** — searching, connected, and call-ended states swap in place; no navigation, no new tabs.
 - **Peer-to-peer audio** — WebRTC + Opus, so voice goes directly between the two browsers.
 - **Light backend** — one Cloudflare Worker, one hibernating Durable Object for matchmaking and signalling, static assets for the frontend.
@@ -47,8 +48,8 @@ Random voice chat is fun, but the usual versions ask for a lot: an account, a ca
                                 │
                                 ▼
                      ┌────────────────────┐
-                     │  D1 (optional)     │
-                     │  reports / bans    │
+                     │  D1                │
+                     │  reports, friends  │
                      └────────────────────┘
 
        Voice media:  Browser A  <══════ WebRTC / Opus ══════>  Browser B
@@ -61,7 +62,7 @@ The pieces:
 - **Frontend** — Svelte + Vite, built to static files and served by the Worker via Workers Static Assets, so the page and the API share one origin.
 - **Worker** (`worker/index.ts`) — serves the app, handles the `/api` routes, and upgrades matchmaking connections to WebSockets.
 - **MatchmakerRoom Durable Object** — holds the queue of people waiting for a call and the state of active pairs. It hibernates when idle, so it costs nothing while nobody is waiting.
-- **D1 (optional)** — stores report records and ban entries so enforcement survives restarts.
+- **D1** — stores report records, hashed browser identities, friend edges and pending friend-code requests. Chat and voice are never stored.
 - **Realtime TURN (optional)** — a relay fallback for the minority of pairs who cannot connect directly. Without it the app still works; those pairs simply fail to connect.
 
 ## How matching works
