@@ -1036,12 +1036,12 @@
       <img class="brand-icon" src="/icon.svg" alt="" aria-hidden="true" />
       <span>GapShap</span>
     </div>
-    <span class="pill" class:reconnecting={wsState !== 'open'}>
-      <span class="live-dot" aria-hidden="true">●</span>
-      {pillLabel}
-    </span>
     <div class="top-meta">
-  <p class="version" aria-label="App version">v{appVersion}</p>
+      <span class="pill" class:reconnecting={wsState !== 'open'}>
+        <span class="live-dot" aria-hidden="true">●</span>
+        {pillLabel}
+      </span>
+      <p class="version" aria-label="App version">v{appVersion}</p>
     </div>
   </header>
 

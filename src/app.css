@@ -75,9 +75,9 @@ input:focus-visible {
 /* ---------- top bar ---------- */
 
 .topbar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
   gap: 12px;
   min-height: 56px;
 }
@@ -1089,8 +1089,9 @@ input:focus-visible {
 
 .top-meta {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
 }
 
 .top-meta .version {
@@ -1099,6 +1100,7 @@ input:focus-visible {
   font-weight: 700;
   opacity: 1;
   margin: 0;
+  padding-right: 4px;
 }
 
 

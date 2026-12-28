@@ -26,36 +26,7 @@ Random voice chat is fun, but the usual versions ask for a lot: an account, a ca
 
 ## Architecture
 
-```
-┌─────────────────────────────┐        ┌─────────────────────────────┐
-│  Browser A                  │        │  Browser B                  │
-│  Svelte single-page app     │        │  Svelte single-page app     │
-│  WebRTC (Opus audio)        │        │  WebRTC (Opus audio)        │
-└──────┬───────────────▲──────┘        └──────▲───────────────┬──────┘
-       │               │                      │               │
-       │  WebSocket    │   signalling only    │  WebSocket    │
-       │  (/api)       │   (SDP + ICE)        │  (/api)       │
-       ▼               │                      │               ▼
-┌──────────────────────────────────────────────────────────────────┐
-│  Cloudflare Worker                                               │
-│  ├─ Static assets (the built Svelte app, ./dist)                 │
-│  ├─ /api routes (matchmaking, signalling, report/block)          │
-│  └─ MatchmakerRoom Durable Object (hibernating)                  │
-│       - waiting queue                                            │
-│       - pairs two waiting peers                                  │
-│       - relays signalling between a pair                         │
-└───────────────────────────────┬──────────────────────────────────┘
-                                │
-                                ▼
-                     ┌────────────────────┐
-                     │  D1                │
-                     │  reports, friends  │
-                     └────────────────────┘
-
-       Voice media:  Browser A  <══════ WebRTC / Opus ══════>  Browser B
-                     (peer-to-peer; relayed via TURN only if a
-                      direct path cannot be established)
-```
+![GapShap architecture](docs/gapshap-architecture.svg)
 
 The pieces:
 
@@ -110,7 +81,7 @@ npm run check       # svelte-check against tsconfig.json
 
 ## Versioning
 
-The app shows its version (from `package.json`) at the bottom of the page.
+The app shows its version (from `package.json`) in the header, below the online count at the top right.
 Before every push, bump it by one patch point:
 
 ```bash
