@@ -31,6 +31,7 @@
 
   // How long a dropped socket gets to come back before we stop searching
   // and switch the mic off, so nobody is matched while away from the page.
+  const appVersion = __APP_VERSION__;
   const RECONNECT_GRACE_MS = 20_000;
   const CALL_FAIL_GRACE_MS = 8_000;
 

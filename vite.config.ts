@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 
@@ -7,8 +8,15 @@ import { svelte } from '@sveltejs/vite-plugin-svelte';
 // Cloudflare Worker (Wrangler, default port 8787) run as two processes.
 // The proxy below forwards API and WebSocket traffic to the Worker so the
 // browser only ever talks to one origin, matching production.
+const { version } = JSON.parse(
+  readFileSync(new URL('./package.json', import.meta.url), 'utf8'),
+);
+
 export default defineConfig({
   plugins: [svelte()],
+  define: {
+    __APP_VERSION__: JSON.stringify(version),
+  },
   server: {
     proxy: {
       '/api': {

@@ -102,6 +102,18 @@ npm run typecheck   # TypeScript, no emit
 npm run check       # svelte-check against tsconfig.json
 ```
 
+## Versioning
+
+The app shows its version (from `package.json`) at the bottom of the page.
+Before every push, bump it by one patch point:
+
+```bash
+npm run version:bump   # 0.1.0 -> 0.1.1 -> 0.1.2 ...
+```
+
+This updates `package.json` and `package-lock.json`. Include both files in
+the push so the deployed app shows the new version.
+
 ## Deploying to Cloudflare (free tier)
 
 GapShap is designed to run on Cloudflare's free plan: Workers, Durable Objects, D1, and static assets all have free allowances, and peer-to-peer audio means media bandwidth is not billed to the server. (Free-tier limits change over time — check Cloudflare's current pricing page if you expect real traffic.)

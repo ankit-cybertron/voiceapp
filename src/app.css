@@ -948,3 +948,14 @@ input:focus-visible {
 .call-wave {
   margin-top: 18px;
 }
+
+.version {
+  position: fixed;
+  right: 12px;
+  bottom: 8px;
+  color: var(--muted);
+  font-size: 11px;
+  margin: 0;
+  opacity: 0.7;
+  pointer-events: none;
+}
