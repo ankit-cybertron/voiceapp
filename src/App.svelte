@@ -31,6 +31,14 @@
 
   // How long a dropped socket gets to come back before we stop searching
   // and switch the mic off, so nobody is matched while away from the page.
+  // In-app browsers (WhatsApp, Instagram, etc.) often block the mic
+  // permission popup entirely, so warn before the user taps Start.
+  const inAppBrowser =
+    typeof navigator !== 'undefined' &&
+    /FBAN|FBAV|Instagram|WhatsApp|Line\/|Telegram|MicroMessenger/i.test(
+      navigator.userAgent,
+    );
+
   const RECONNECT_GRACE_MS = 20_000;
   const CALL_FAIL_GRACE_MS = 8_000;
 
@@ -385,8 +393,10 @@
           title: 'Mic permission is blocked',
           body: 'You (or the browser) said no to the microphone, so we cannot start a voice call. Nothing was recorded — we never got access.',
           steps: [
-            'Tap the lock or tune icon in the address bar.',
-            'Set Microphone to Allow for this site.',
+            'If no popup appeared, the browser saved an earlier "no" for this site and will not ask again until you reset it below.',
+            'Android Chrome: tap the tune/lock icon in the address bar, open Permissions, set Microphone to Allow, then reload this page.',
+            'iPhone Safari: tap the aA icon in the address bar, open Website Settings, set Microphone to Allow, then reload. Also check Settings > Safari > Microphone is Ask or Allow.',
+            'Opened this link inside WhatsApp or Instagram? Open it in Chrome or Safari instead - in-app browsers block the mic popup.',
             'Come back here and tap Try again.',
           ],
         };
@@ -874,6 +884,15 @@
             One stranger. Voice only. <b>No signup, no profile, no video.</b>
             Skip anytime — the next person is one tap away.
           </p>
+          {#if inAppBrowser}
+            <div class="banner" role="alert">
+              <p>
+                You opened GapShap inside another app, which usually blocks the
+                microphone popup. Tap the menu (⋯) and choose
+                <b>Open in Chrome</b> or <b>Open in Safari</b>, then start there.
+              </p>
+            </div>
+          {/if}
           <label class="check">
             <input type="checkbox" bind:checked={ageChecked} />
             <span>
