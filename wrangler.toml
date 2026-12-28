@@ -58,3 +58,18 @@ migrations_dir = "migrations"
 # connect. See the README for details.
 [vars]
 # TURN_KEY_ID and TURN_API_TOKEN are secrets, not vars. Do not add them here.
+
+# --- Preview builds (non-production branches) ----------------------------
+# Preview deployments must never touch production data: they bind a
+# separate D1 database, and each Preview gets its own Durable Object
+# namespace and storage automatically. The env.MATCHMAKER binding is
+# re-declared here so preview code can reach its isolated namespace.
+[[previews.d1_databases]]
+binding = "DB"
+database_name = "gapshap-preview"
+database_id = "602a83c3-7cde-459d-a10d-3b95eaca437b"
+migrations_dir = "migrations"
+
+[[previews.durable_objects.bindings]]
+name = "MATCHMAKER"
+class_name = "MatchmakerRoom"
